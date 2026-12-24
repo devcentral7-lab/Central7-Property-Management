@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Pager } from "@/components/pager";
 import { LiveFilterForm, filterFormParams } from "@/components/live-filter-form";
 import { PopupDialog } from "@/components/popup-dialog";
@@ -21,6 +21,7 @@ import { CrmCalendar } from "./calendar";
 import { CrmContactDialog, CrmContactRows, ExistingInquiryPicker, type ContactRun } from "./contacts";
 import { CallFields } from "./call-fields";
 import { CrmHistory } from "./history";
+import { RecordSearch } from "./record-search";
 
 const primary = "rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--brand-deep)] disabled:opacity-50";
 const secondary = "rounded-full border border-[var(--line)] bg-[var(--card)] px-4 py-2 text-sm font-semibold transition hover:bg-[var(--bg-accent)] disabled:opacity-50";
@@ -191,20 +192,12 @@ function ExistingClientPicker({ selected, onSelect }: {
   selected: Pick<CrmCase, "id" | "customer_name" | "phone" | "updated_at"> | null;
   onSelect: (client: Pick<CrmCase, "id" | "customer_name" | "phone" | "updated_at"> | null) => void;
 }) {
-  const [term, setTerm] = useState("");
-  const [results, setResults] = useState<NonNullable<typeof selected>[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      searchCrmClients(term).then((result) => { if (active) { setResults(result.ok ? result.data : []); setError(result.ok ? null : result.error); } }).catch(() => { if (active) setError("Could not search clients."); });
-    }, 250);
-    return () => { active = false; clearTimeout(timer); };
-  }, [term]);
-  return <div><Field label="Find Existing Client"><input aria-label="Find Existing Client" value={term} onChange={(event) => { setTerm(event.target.value); onSelect(null); }} placeholder="Type a name or phone number…" className={fieldClass} /></Field>
-    {selected ? <div className="mt-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900"><strong>{selected.customer_name}</strong> · {selected.phone}</div> : term.length >= 2 ? <ul className="mt-2 max-h-40 overflow-auto rounded-xl border border-[var(--line)]">{results.map((client) => <li key={client.id}><button type="button" aria-label={client.customer_name + " " + client.phone} className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--bg)]" onClick={() => onSelect(client)}><strong>{client.customer_name}</strong><span className="ml-2 text-[var(--muted)]">{client.phone}</span></button></li>)}{!results.length ? <li className="p-3 text-xs text-[var(--muted)]">No clients found.</li> : null}</ul> : null}
-    {error ? <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{error}</p> : null}
-  </div>;
+  const load = useCallback(async (term: string) => {
+    const result = await searchCrmClients(term);
+    return result.ok ? { ok: true as const, data: { rows: result.data, hasMore: false } } : result;
+  }, []);
+  return <RecordSearch label="Find Existing Client" placeholder="Type a name or phone number…" selected={selected} onSelect={onSelect}
+    load={load} getLabel={(client) => `${client.customer_name} ${client.phone}`} emptyLabel="No clients found." selectionLabel="client" />;
 }
 
 function ClientDetail({ detail, pending, run, saveError, initialStep, ...searchOptions }: { detail: CrmDetail; pending: boolean; run: Run; saveError: string | null; initialStep?: CrmStep } & SearchOptions) {

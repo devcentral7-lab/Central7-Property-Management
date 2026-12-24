@@ -213,7 +213,7 @@ export async function searchCrmClients(term: string): Promise<CrmResult<Pick<Crm
   try {
     await requireAdmin();
     const query = term.replace(/[^\p{L}\p{N} +@.-]/gu, " ").trim().slice(0, 100);
-    if (query.length < 2) return { ok: true, data: [] };
+    if (!query) return { ok: true, data: [] };
     const supabase = await createClient();
     const { data, error } = await supabase.from("crm_clients").select("id, customer_name, phone, updated_at")
       .or(contactSearch(query)).order("updated_at", { ascending: false }).limit(10);

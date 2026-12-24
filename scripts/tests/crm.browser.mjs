@@ -58,6 +58,24 @@ export async function mutateCrmContact(command,id,data){
  else if(command==='update_call'){const call=window.__callRecords.find(c=>c.id===id);Object.assign(call,{status:data.call_status,notes:data.call_notes??call.notes,called_at:data.called_at??call.called_at});clientId=call.client_id;callId=call.id;caseId=call.case_id;}
  return {ok:true,data:{id:callId||clientId,client_id:clientId,case_id:caseId}};
 }`;
+// Control response timing to exercise stale results and retries in real picker UI.
+const clientSearchStart = mocks.actions.indexOf('export async function searchCrmClients(');
+const clientSearchEnd = mocks.actions.indexOf('export async function searchCrmInquiries(', clientSearchStart);
+mocks.actions = mocks.actions.slice(0, clientSearchStart) + `
+async function searchResponse(kind,term,data){
+ (window.__searchReads??=[]).push({kind,term});
+ const behavior=window.__searchBehavior?.[kind+':'+term]??{};
+ await new Promise(resolve=>setTimeout(resolve,behavior.delay??0));
+ (window.__searchCompleted??=[]).push({kind,term});
+ return behavior.error?{ok:false,error:'Test search failed.'}:{ok:true,data};
+}
+export async function searchCrmClients(term){return searchResponse('client',term,window.__clients.filter(c=>term.trim()&&(c.customer_name+' '+c.phone).toLowerCase().includes(term.toLowerCase())).slice(0,10));}
+` + mocks.actions.slice(clientSearchEnd);
+const inquirySearchStart=mocks.actions.indexOf('export async function searchCrmInquiries(');
+const inquirySearchEnd=mocks.actions.indexOf('export async function getCrmHistory(',inquirySearchStart);
+mocks.actions=mocks.actions.slice(0,inquirySearchStart)+`
+export async function searchCrmInquiries(clientId,term='',page=0){const rows=window.__inquiries.filter(c=>c.client_id===clientId&&c.title.toLowerCase().includes(term.toLowerCase()));return searchResponse('inquiry',term,{rows:rows.slice(page*25,page*25+25),hasMore:rows.length>(page+1)*25});}
+`+mocks.actions.slice(inquirySearchEnd);
 await build({
   absWorkingDir: path.join(root, 'web'),
   tsconfigRaw: { compilerOptions: { jsx: 'react-jsx' } },
@@ -121,7 +139,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const errors = [];
 const dialogs = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1050 }, hasTouch: true });
   page.setDefaultTimeout(10000);
   page.on('dialog', (dialog) => { dialogs.push(dialog.type()); return dialog.accept(); });
   page.on('pageerror', (error) => { errors.push(error.message); console.error('Browser error:', error.message); });
@@ -396,7 +414,7 @@ try {
   await page.getByRole('button', { name: 'Add call on 2027-01-05 at 11:00', exact: true }).click();
   await page.getByRole('button', { name: 'Existing Client', exact: true }).click();
   await page.getByLabel('Find Existing Client', { exact: true }).fill('Example');
-  await page.getByRole('button', { name: 'Example Client 0771234567', exact: true }).click();
+  await page.getByRole('option', { name: 'Example Client 0771234567', exact: true }).click();
   await page.getByRole('button', { name: 'Save Call', exact: true }).click();
   await page.waitForFunction(() => window.__commands.some(c=>c.command==='record_call' && c.id==='client-1' && c.data.call_status==='scheduled'));
   await page.goto(`${base}?list=1`);
@@ -542,8 +560,8 @@ try {
   await page.goto(`${base}?list=1`);
   await page.getByRole('button',{name:'View client Example Client',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'+ Record Call',exact:true}).click();
-  await page.getByRole('dialog').locator('select[name="case_id"] option[value="inquiry-1"]').waitFor({state:'attached'});
-  await page.getByRole('dialog').locator('select[name="case_id"]').selectOption('inquiry-1');
+  await page.getByRole('dialog').getByLabel('Find Existing Inquiry',{exact:true}).fill('Apartment');
+  await page.getByRole('dialog').getByRole('option',{name:'Apartment inquiry',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'Save Call',exact:true}).click();
   await page.waitForFunction(()=>window.__commands.some(c=>c.command==='record_call'&&c.data.case_id==='inquiry-1'));
   assert.equal(await page.evaluate(()=>window.__callRecords.at(-1).case_id),'inquiry-1');
@@ -553,8 +571,8 @@ try {
   await page.getByRole('button',{name:'View call call-one',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'Link to Existing Inquiry',exact:true}).click();
   const linkPopup=page.getByRole('dialog',{name:'Link Call to Inquiry',exact:true});
-  await linkPopup.locator('select[name="case_id"] option[value="inquiry-1"]').waitFor({state:'attached'});
-  await linkPopup.locator('select[name="case_id"]').selectOption('inquiry-1');
+  await linkPopup.getByLabel('Find Existing Inquiry',{exact:true}).fill('Apartment');
+  await linkPopup.getByRole('option',{name:'Apartment inquiry',exact:true}).click();
   await linkPopup.getByRole('button',{name:'Link Call',exact:true}).click();
   await linkPopup.waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>window.__callRecords[0].case_id),'inquiry-1');
@@ -582,6 +600,82 @@ try {
   await page.getByRole('button',{name:'View Timeline',exact:true}).click();
   await page.getByRole('button',{name:'Older updates',exact:true}).click();
   await page.getByText('Page 2',{exact:true}).waitFor();
+
+  // Both find fields reveal matches while typing, without a separate select.
+  await page.goto(`${base}?list=1`);
+  await page.getByRole('button',{name:'+ Record Phone Call',exact:true}).click();
+  const searchPopup=page.getByRole('dialog',{name:'Record Phone Call',exact:true});
+  await searchPopup.getByRole('button',{name:'Existing Client',exact:true}).click();
+  const clientSearch=searchPopup.getByRole('combobox',{name:'Find Existing Client',exact:true});
+  assert.equal(await page.evaluate(()=>window.__searchReads?.length??0),0,'Blank client search sends no request');
+  await page.evaluate(()=>{window.__searchBehavior={'client:E':{delay:400}};});
+  await clientSearch.fill('E');
+  await searchPopup.getByRole('status').getByText('Searching…',{exact:true}).waitFor();
+  await searchPopup.getByRole('option',{name:'Example Client 0771234567',exact:true}).waitFor();
+  await clientSearch.fill('Nobody');
+  assert.equal(await searchPopup.getByRole('listbox').getByRole('option').count(),0,'Old matches disappear immediately after typing');
+  await searchPopup.getByText('No clients found.',{exact:true}).waitFor();
+  await clientSearch.fill('077123');
+  await searchPopup.getByRole('option',{name:'Example Client 0771234567',exact:true}).waitFor();
+  await clientSearch.press('ArrowDown');await clientSearch.press('Enter');
+  assert.equal(await clientSearch.inputValue(),'Example Client 0771234567');
+  const inquirySearch=searchPopup.getByRole('combobox',{name:'Find Existing Inquiry',exact:true});
+  await page.evaluate(()=>{window.__searchBehavior['inquiry:Apartment']={delay:650};});
+  await inquirySearch.fill('Apartment');
+  await page.waitForFunction(()=>window.__searchReads.some(r=>r.kind==='inquiry'&&r.term==='Apartment'));
+  await inquirySearch.fill('House');
+  await searchPopup.getByRole('option',{name:'House inquiry',exact:true}).waitFor();
+  await page.waitForFunction(()=>window.__searchCompleted.some(r=>r.kind==='inquiry'&&r.term==='Apartment'));
+  assert.equal(await searchPopup.getByRole('option',{name:'Apartment inquiry',exact:true}).count(),0,'Slow previous response cannot replace current matches');
+  await inquirySearch.press('ArrowDown');await inquirySearch.press('Enter');
+  assert.equal(await searchPopup.locator('input[name="case_id"]').inputValue(),'inquiry-2');
+  await inquirySearch.fill('Apartment');
+  assert.equal(await searchPopup.locator('input[name="case_id"]').inputValue(),'','Typing clears the previous inquiry selection');
+  await inquirySearch.press('Enter');
+  assert.equal(await page.evaluate(()=>window.__commands.length),0,'Enter during search does not submit the call');
+  await searchPopup.getByRole('option',{name:'Apartment inquiry',exact:true}).click();
+  await clientSearch.fill('Nobody');
+  assert.equal(await searchPopup.locator('input[name="case_id"]').count(),0,'Changing client removes the previous inquiry link');
+  assert.equal(await searchPopup.getByRole('button',{name:'Save Call',exact:true}).isDisabled(),true);
+  await page.evaluate(()=>{window.__searchBehavior['client:Example']={error:true};});
+  await clientSearch.fill('Example');
+  await searchPopup.getByRole('alert').getByText('Test search failed.',{exact:true}).waitFor();
+  await page.evaluate(()=>{window.__searchBehavior['client:Example']={};});
+  await searchPopup.getByRole('button',{name:'Retry',exact:true}).click();
+  await searchPopup.getByRole('option',{name:'Example Client 0771234567',exact:true}).waitFor();
+  await searchPopup.getByRole('button',{name:'Clear client selection',exact:true}).click();
+  await page.evaluate(()=>{window.__searchReads=[];});
+  await clientSearch.pressSequentially('Exampl',{delay:20});
+  await searchPopup.getByRole('option',{name:'Example Client 0771234567',exact:true}).click();
+  assert.deepEqual(await page.evaluate(()=>window.__searchReads.filter(r=>r.kind==='client').map(r=>r.term)),['Exampl'],'Fast typing is combined into one bounded search');
+  await inquirySearch.fill('Missing');await searchPopup.getByText('No inquiries found.',{exact:true}).waitFor();
+  await searchPopup.getByRole('button',{name:'Clear inquiry selection',exact:true}).click();
+  assert.equal(await searchPopup.locator('input[name="case_id"]').inputValue(),'');
+  await searchPopup.getByRole('button',{name:'Cancel',exact:true}).click();
+
+  // Required links must select a real match; pagination stays available on mobile.
+  await page.goto(`${base}?calls=1`);
+  await page.getByRole('button',{name:'View call call-one',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Link to Existing Inquiry',exact:true}).click();
+  const requiredLink=page.getByRole('dialog',{name:'Link Call to Inquiry',exact:true});
+  const requiredSearch=requiredLink.getByRole('combobox',{name:'Find Existing Inquiry',exact:true});
+  await requiredSearch.fill('Not a selected inquiry');
+  await requiredLink.getByRole('button',{name:'Link Call',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.__commands.length),0,'Unselected search text cannot satisfy a required inquiry link');
+  await page.evaluate(()=>{for(let i=1;i<=30;i++)window.__inquiries.push({id:'extra-'+i,client_id:'client-1',title:'Extra inquiry '+i});});
+  await page.setViewportSize({width:390,height:844});
+  await requiredSearch.fill('Extra');
+  await requiredLink.getByRole('button',{name:'More results',exact:true}).click();
+  await requiredLink.getByRole('option',{name:'Extra inquiry 26',exact:true}).waitFor();
+  assert.equal(await requiredLink.getByRole('option').count(),5);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.screenshot({path:path.join(out,'crm-live-inquiry-search-mobile.png'),fullPage:true});
+  await requiredLink.getByRole('option',{name:'Extra inquiry 26',exact:true}).tap();
+  assert.equal(await requiredLink.locator('input[name="case_id"]').inputValue(),'extra-26');
+  await requiredLink.getByRole('button',{name:'Link Call',exact:true}).click();
+  await requiredLink.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.__callRecords[0].case_id),'extra-26');
+  console.log('CRM live searches passed: inline name/phone/title results, debounce, loading, stale-response protection, keyboard/touch selection, selection clearing, retry, empty states, required links and mobile pagination.');
   assert.equal(errors.length, 0, errors.join('\n'));
   console.log('CRM browser passed: individual calls/clients, conversion, calendar, shared search, appointments, draft/selection preservation, full clearing, stale-text blocking, call linking/editing, safe option removal, history pagination, focus isolation, mobile width and no runtime errors.');
   console.log(`Synthetic UI screenshots: ${out}`);
