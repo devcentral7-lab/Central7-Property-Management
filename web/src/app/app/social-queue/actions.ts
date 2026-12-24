@@ -13,7 +13,7 @@ function str(v: FormDataEntryValue | null): string {
 async function requireAdmin() {
   const profile = await requireProfile();
   if (profile.role !== "Admin") {
-    throw new Error("Only Admin can approve social media queue items");
+    throw new Error("Only Admin can approve or decline social media queue items");
   }
   return profile;
 }
@@ -34,6 +34,7 @@ function revalidateQueue() {
   revalidatePath("/app/properties");
   revalidatePath("/app/my-properties");
   revalidatePath("/app");
+  revalidatePath("/app/my-requests");
 }
 
 function missingPlatforms(
@@ -49,7 +50,11 @@ export async function approveSocialQueueItem(formData: FormData): Promise<Action
 }
 
 export async function declineSocialQueueItem(formData: FormData): Promise<ActionResult> {
-  return toResult(() => decline(formData));
+  return toResult(() => decline(formData, "pending"));
+}
+
+export async function declineApprovedSocialQueueItem(formData: FormData): Promise<ActionResult> {
+  return toResult(() => decline(formData, "approved"));
 }
 
 export async function setSocialQueuePlatform(
@@ -119,45 +124,37 @@ async function approve(formData: FormData) {
   revalidateQueue();
 }
 
-async function decline(formData: FormData) {
-  const profile = await requireAdmin();
+async function decline(formData: FormData, stage: "pending" | "approved") {
+  await requireAdmin();
   const supabase = await createClient();
   const id = str(formData.get("id"));
   const reason = str(formData.get("reason"));
   if (!id) throw new Error("Missing queue item");
+  if (reason.length > 500) throw new Error("Keep the decline reason within 500 characters");
 
   const { data: row, error: findErr } = await supabase
     .from("social_media_queue")
-    .select("id, ref_no, approved_action, requested_platforms")
+    .select("id, ref_no, approved_action, requested_platforms, approved_at, completed_at, platform_dates, updated_at")
     .eq("id", id)
-    .is("approved_at", null)
-    .is("completed_at", null)
     .maybeSingle();
   if (findErr) throw findErr;
-  if (!row) throw new Error("This request was already approved or removed");
+  if (!row) throw new Error("This request was already removed");
+  if (row.completed_at) throw new Error("Completed requests cannot be declined");
+  if (stage === "pending" && row.approved_at) throw new Error("This request was already approved");
+  if (stage === "approved" && !row.approved_at) throw new Error("This request is awaiting approval. Review it in Admin Approvals");
+  if (Object.keys(row.platform_dates ?? {}).length) {
+    throw new Error("This request has posted platforms and cannot be declined");
+  }
 
-  const { error } = await supabase
-    .from("social_media_queue")
-    .delete()
-    .eq("id", id)
-    .is("approved_at", null)
-    .is("completed_at", null);
-  if (error) throw error;
-
-  await logAudit({
-    category: "queue",
-    action: "decline",
-    actorName: profile.display_name,
-    actorKind: "staff",
-    subjectType: "property",
-    subjectId: row.id,
-    subjectLabel: row.ref_no,
-    summary: `Declined ${row.approved_action ?? "social media"} request for ${row.ref_no}`,
-    details: {
-      reason: reason || null,
-      platforms: row.requested_platforms,
-    },
+  // The database locks/rechecks the item and atomically saves the dashboard
+  // notification and audit history before removing it from the queue.
+  const { error } = await supabase.rpc("decline_social_queue_request", {
+    p_id: id,
+    p_stage: stage,
+    p_expected_updated_at: row.updated_at,
+    p_reason: reason || null,
   });
+  if (error) throw error;
 
   revalidateQueue();
 }

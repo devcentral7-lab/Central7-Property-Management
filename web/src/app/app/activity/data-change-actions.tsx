@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { resolveDataChange } from "@/app/app/activity/actions";
+import { resolveDataChange, startDataChangeTask } from "@/app/app/activity/actions";
+import { REQUEST_TASK_LABELS, REQUEST_TASK_STATUSES, REQUEST_TASK_STYLES, type RequestTaskStatus } from "@/lib/request-task-shared";
 import {
   SocialQueueStatusBadge,
   type SocialQueueStatus,
@@ -22,6 +23,7 @@ export function DataChangeActions({
   resolvedBy,
   note,
   queueStatus,
+  taskStatus,
 }: {
   id: string;
   resolvedAt: string | null;
@@ -30,12 +32,26 @@ export function DataChangeActions({
   note: string | null;
   /** Status of the social media queue item this request created or approved, if any. */
   queueStatus: SocialQueueStatus | null;
+  taskStatus?: string | null;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [platformChoices, setPlatformChoices] = useState<string[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [started, setStarted] = useState(false);
+  const inProgress = started || taskStatus === "in_progress";
+
+  function startTask() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await startDataChangeTask(id);
+        if (!result.ok) setError(result.error);
+        else setStarted(true);
+      } catch { setError("Could not start this task. Please try again."); }
+    });
+  }
 
   function markDone(platforms?: string[]) {
     setError(null);
@@ -53,11 +69,12 @@ export function DataChangeActions({
 
   if (resolvedAt) {
     const detail = note || message;
+    const trackedStatus = REQUEST_TASK_STATUSES.includes(taskStatus as RequestTaskStatus) ? taskStatus as RequestTaskStatus : queueStatus === "approved" ? "in_progress" : "completed";
     return (
       <div className="max-w-72 space-y-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-            Done
+          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${REQUEST_TASK_STYLES[trackedStatus]}`}>
+            {REQUEST_TASK_LABELS[trackedStatus]}
           </span>
           {queueStatus ? <SocialQueueStatusBadge status={queueStatus} /> : null}
         </div>
@@ -76,9 +93,10 @@ export function DataChangeActions({
 
   return (
     <div className="space-y-2">
-      <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-        To do
+      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${REQUEST_TASK_STYLES[inProgress ? "in_progress" : "pending"]}`}>
+        {inProgress ? "In progress" : "Pending"}
       </span>
+      {!inProgress ? <button type="button" disabled={pending} onClick={startTask} className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-semibold hover:bg-[var(--bg-accent)] disabled:opacity-60">{pending ? "Saving…" : "Start task"}</button> : null}
       {platformChoices ? (
         <fieldset className="max-w-72 space-y-2 rounded-xl border border-[var(--line)] bg-[var(--bg-accent)]/40 p-2.5">
           <legend className="px-1 text-[11px] font-semibold text-[var(--ink)]">

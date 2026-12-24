@@ -10,6 +10,7 @@ import {
 } from "@/lib/social-property-access";
 import { loadSocialMediaStatus } from "@/lib/social-status";
 import { createClient } from "@/lib/supabase/server";
+import { propertyDocumentsConfigured } from "@/lib/property-document-storage";
 import type { ComplexOption } from "@/app/app/properties/new/property-form";
 
 function s(v: unknown): string {
@@ -29,6 +30,8 @@ export type PropertyModalData = {
   canEdit: boolean;
   canChangeStatus: boolean;
   canManagePhotos: boolean;
+  canManageDocuments: boolean;
+  documentsConfigured: boolean;
   /** Social Media Manager: no contact, activity, PDF, or edit tools. */
   restrictedView: boolean;
   statusChangeOptions: string[];
@@ -118,6 +121,8 @@ export async function getPropertyModalData(
         canEdit: canEdit && !socialOnly,
         canChangeStatus: !socialOnly && (isAdmin || isOwner),
         canManagePhotos: !socialOnly && (isAdmin || isOwner),
+        canManageDocuments: !socialOnly && (isAdmin || property.created_by === profile.id),
+        documentsConfigured: propertyDocumentsConfigured(),
         restrictedView: socialOnly,
         statusChangeOptions: options.statusChangeOptions,
         lastPlatforms: events.find((e) => e.requested_platforms.length)?.requested_platforms ?? [],

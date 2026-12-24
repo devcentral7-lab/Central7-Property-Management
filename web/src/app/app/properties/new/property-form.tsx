@@ -4,8 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
-  createProperty,
-  createPropertyForImageUpload,
+  createPropertyForAttachmentUpload,
   extractPropertyFromParagraph,
   updateProperty,
 } from "@/app/app/actions";
@@ -21,6 +20,10 @@ import type { FormOptions } from "@/lib/form-options";
 import { parseMapsLink } from "@/lib/maps-link";
 import { PropertyImageAttachments } from "@/components/property-image-attachments";
 import { uploadPropertyPhotosAction } from "@/app/app/properties/photo-actions";
+import { PropertyDocumentAttachments } from "@/components/property-document-attachments";
+import type { QueuedPropertyDocument } from "@/lib/property-documents";
+import { uploadPropertyDocument } from "@/lib/upload-property-document";
+import { isImageMime } from "@/lib/drive/constants";
 
 export type ComplexOption = { id: string; name: string };
 
@@ -99,6 +102,7 @@ type Props = {
   /** Create mode: preview of the ref the system will assign on save. */
   nextRef?: string | null;
   driveConfigured?: boolean;
+  documentsConfigured?: boolean;
   initialValues?: Partial<PropertyFormValues>;
   initialAmenities?: string[];
   initialPlatforms?: string[];
@@ -134,6 +138,7 @@ function PropertyFormInner({
   refNo,
   nextRef,
   driveConfigured = false,
+  documentsConfigured = false,
   initialValues,
   initialAmenities = [],
   initialPlatforms = [],
@@ -145,6 +150,9 @@ function PropertyFormInner({
 }: Props & { onReset?: () => void }) {
   const router = useRouter();
   const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [hasUploadedImage, setHasUploadedImage] = useState(false);
+  const [documentFiles, setDocumentFiles] = useState<QueuedPropertyDocument[]>([]);
+  const [preparingDocuments, setPreparingDocuments] = useState(false);
   const [preparingImages, setPreparingImages] = useState(false);
   const [savingImages, setSavingImages] = useState(false);
   const [savedRef, setSavedRef] = useState<string | null>(null);
@@ -330,14 +338,19 @@ function PropertyFormInner({
   async function formAction(formData: FormData) {
     setSaveError(null);
     setPriceError(false);
-    if (!["price_total", "price_per_perch", "price_per_sqft"].some((k) => String(formData.get(k) ?? "").trim())) {
+    const firstImage = imageFiles.find((file) => isImageMime(file.type) && file.size > 0);
+    if (mode === "create" && !hasUploadedImage && !firstImage) {
+      setSaveError("Attach at least one property image before adding a new property.");
+      return;
+    }
+    if (!savedProperty.current && !["price_total", "price_per_perch", "price_per_sqft"].some((k) => String(formData.get(k) ?? "").trim())) {
       setPriceError(true);
       pricingRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       pricingRef.current?.querySelector<HTMLInputElement>("input[name='price_total']")?.focus({ preventScroll: true });
       return;
     }
-    if (mode === "edit" || (!imageFiles.length && !savedProperty.current)) {
-      const result = mode === "edit" ? await updateProperty(formData) : await createProperty(formData);
+    if (mode === "edit") {
+      const result = await updateProperty(formData);
       if (result && !result.ok) setSaveError(result.error);
       else if (mode === "edit") onSaved?.();
       return;
@@ -345,26 +358,37 @@ function PropertyFormInner({
     setSavingImages(true);
     try {
       if (!savedProperty.current) {
-        const result = await createPropertyForImageUpload(formData);
+        formData.set("required_image", firstImage!);
+        const result = await createPropertyForAttachmentUpload(formData);
         if (!result.ok) throw new Error(result.error);
         savedProperty.current = result.data.ref_no;
         setSavedRef(result.data.ref_no);
       }
       const finalRef = savedProperty.current;
-      for (let index = 0; index < imageFiles.length; index++) {
-        setImageProgress(`Uploading file ${index + 1} of ${imageFiles.length}…`);
+      let imageUploaded = hasUploadedImage;
+      const uploadFiles = [...imageFiles.filter((file) => isImageMime(file.type)), ...imageFiles.filter((file) => !isImageMime(file.type))];
+      for (let index = 0; index < uploadFiles.length; index++) {
+        setImageProgress(`Uploading file ${index + 1} of ${uploadFiles.length}…`);
         const uploadData = new FormData();
-        uploadData.append("files", imageFiles[index]);
+        uploadData.append("files", uploadFiles[index]);
         try {
           const result = await uploadPropertyPhotosAction(finalRef, uploadData);
           if (!result.ok) throw new Error(result.error);
+          if (isImageMime(uploadFiles[index].type)) { imageUploaded = true; setHasUploadedImage(true); }
         } catch (error) {
           // Keep only unfinished uploads; the saved property is reused on retry.
-          setImageFiles(imageFiles.slice(index));
+          setImageFiles(uploadFiles.slice(index));
           throw error;
         }
       }
+      if (!imageUploaded) throw new Error("Upload at least one property image to finish adding this property.");
       setImageFiles([]);
+      for (let index = 0; index < documentFiles.length; index++) {
+        setImageProgress(`Uploading confidential document ${index + 1} of ${documentFiles.length}…`);
+        try { await uploadPropertyDocument(finalRef, documentFiles[index]); }
+        catch (error) { setDocumentFiles(documentFiles.slice(index)); throw error; }
+      }
+      setDocumentFiles([]);
       router.push(`/app/properties/${finalRef}`);
       router.refresh();
     } catch (error) {
@@ -847,12 +871,10 @@ function PropertyFormInner({
 
         </fieldset>
         <div
-          className={`grid items-stretch gap-5 sm:gap-6 ${isLand && mode === "edit" ? "" : "xl:grid-cols-2"} ${mode === "create" && !isLand ? "xl:grid-rows-[min-content_1fr]" : ""}`}
+          className={`grid items-stretch gap-5 sm:gap-6 ${isLand ? "" : "xl:grid-cols-2"}`}
         >
-          {!isLand || mode === "create" ? (
-          <div className={`flex min-w-0 flex-col gap-5 sm:gap-6 ${mode === "create" && !isLand ? "xl:contents" : ""}`}>
           {!isLand ? (
-          <fieldset disabled={Boolean(savedRef) || savingImages} className="min-w-0 xl:col-start-1 xl:row-start-1">
+          <fieldset disabled={Boolean(savedRef) || savingImages} className="min-w-0">
           <FormSection step={5} title="Amenities">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {options.amenities.map((a) => (
@@ -885,14 +907,8 @@ function PropertyFormInner({
           </FormSection>
           </fieldset>
           ) : null}
-          {mode === "create" ? (
-            <PropertyImageAttachments files={imageFiles} configured={driveConfigured} disabled={savingImages}
-              className={`flex-1 ${!isLand ? "xl:col-start-1 xl:row-start-2" : ""}`} onChange={setImageFiles} onPreparing={setPreparingImages} />
-          ) : null}
-          </div>
-          ) : null}
           <fieldset disabled={Boolean(savedRef) || savingImages}
-            className={`flex min-w-0 flex-col ${mode === "create" && !isLand ? "xl:col-start-2 xl:row-start-1 xl:row-span-2" : ""}`}>
+            className="flex min-w-0 flex-col">
           <FormSection
             step={isLand ? 5 : 6}
             className="flex-1"
@@ -974,6 +990,15 @@ function PropertyFormInner({
           </FormSection>
           </fieldset>
         </div>
+        {mode === "create" ? (
+          <div className="grid items-stretch gap-5 sm:gap-6 xl:grid-cols-2">
+            <PropertyImageAttachments files={imageFiles} configured={driveConfigured} disabled={savingImages}
+              requireImage={!hasUploadedImage}
+              onChange={setImageFiles} onPreparing={setPreparingImages} />
+            <PropertyDocumentAttachments files={documentFiles} configured={documentsConfigured} disabled={savingImages}
+              onChange={setDocumentFiles} onPreparing={setPreparingDocuments} />
+          </div>
+        ) : null}
         {imageProgress ? <p role="status" className="text-sm font-medium text-[var(--brand)]">{imageProgress}</p> : null}
         {saveError ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-[var(--danger)]">{saveError}</p> : null}
         {savedRef && !savingImages ? (
@@ -993,7 +1018,7 @@ function PropertyFormInner({
               }
             />
           ) : null}
-          <SubmitButton disabled={preparingImages || savingImages} label={savedRef ? "Retry file upload" : mode === "edit" ? "Save changes" : "Save listing"} />
+          <SubmitButton disabled={preparingImages || preparingDocuments || savingImages || mode === "create" && !hasUploadedImage && !imageFiles.some((file) => isImageMime(file.type) && file.size > 0)} label={savedRef ? "Retry file upload" : mode === "edit" ? "Save changes" : "Save listing"} />
         </div>
       </form>
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />

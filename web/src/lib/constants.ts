@@ -108,6 +108,7 @@ export function isSocialMediaManager(role: StaffRole): boolean {
 export function socialManagerPathAllowed(pathname: string): boolean {
   if (pathname === "/app" || pathname === "/app/") return true;
   if (pathname.startsWith("/app/social-queue")) return true;
+  if (pathname === "/app/my-requests" || pathname === "/app/my-requests/") return true;
   if (pathname.startsWith("/app/account")) return true;
   // Property detail / modal view from the queue (not list, add, or edit).
   if (/^\/app\/properties\/[^/]+\/?$/.test(pathname)) return true;

@@ -112,6 +112,7 @@ function skeletonFor(url: URL) {
   }
   if (
     path.startsWith("/app/activity") ||
+    path.startsWith("/app/my-requests") ||
     path.startsWith("/app/admin-approvals") ||
     path.startsWith("/app/ikman-republish") ||
     path.startsWith("/app/ikman-decisions")

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +26,7 @@ import {
   type PropertyModalData,
 } from "@/app/app/properties/modal-actions";
 import { PropertyPhotosPanel } from "@/app/app/properties/property-photos-panel";
+import { PropertyDocumentsPanel } from "@/app/app/properties/property-documents-panel";
 
 type Mode = "view" | "edit";
 
@@ -44,6 +46,7 @@ type Ctx = {
 };
 
 const PropertyModalContext = createContext<Ctx | null>(null);
+const subscribeToMount = () => () => {};
 
 export function usePropertyModal() {
   const ctx = useContext(PropertyModalContext);
@@ -163,6 +166,7 @@ function ViewBody({
     >
       <NotesCards comments={data.comments} internalComments={data.internalComments} />
       <PropertyPhotosPanel refNo={data.refNo} canEdit={data.canManagePhotos} />
+      {data.canManageDocuments ? <PropertyDocumentsPanel refNo={data.refNo} configured={data.documentsConfigured} /> : null}
     </PropertyDetailsView>
   );
 }
@@ -177,11 +181,7 @@ export function PropertyModalProvider({ children }: { children: ReactNode }) {
     error: null,
     data: null,
   });
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(subscribeToMount, () => true, () => false);
 
   const load = useCallback((refNo: string, mode: Mode) => {
     const normalized = refNo.toUpperCase();

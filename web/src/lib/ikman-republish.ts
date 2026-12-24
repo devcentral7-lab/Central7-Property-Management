@@ -92,8 +92,7 @@ export function ikmanStatusLabel(status: IkmanItemStatus): string {
   }
 }
 
-/** UI label for the social-media status action (DB value stays "Republish"). */
+/** UI label for a social-media status action. */
 export function statusChangeLabel(action: string): string {
-  if (action === "Republish") return "Social Media Refresh";
   return action;
 }

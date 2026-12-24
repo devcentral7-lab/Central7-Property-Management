@@ -556,7 +556,7 @@ function DetailSections({ data }: { data: AdminAnalytics }) {
   const social = d.socialDaily;
   const socialCols: { key: keyof SocialDailyRow; label: string }[] = [
     { key: "published", label: "Published" },
-    { key: "republished", label: "Social Media Refresh" },
+    { key: "republished", label: "Republish" },
     { key: "drop", label: "Drop" },
     { key: "lost", label: "Lost" },
     { key: "hold", label: "Hold" },
@@ -853,7 +853,7 @@ export function AdminDashboard({
             tiles={[
               { label: "Properties added", value: ov.properties_added, tone: "brand", href: "/app/properties" },
               { label: "Published by social media", value: ov.published_by_social, tone: "ink", href: "/app/social-queue?tab=published" },
-              { label: "Social Media Refresh done", value: ov.republished, tone: "ink" },
+              { label: "Republish done", value: ov.republished, tone: "ink" },
               { label: "Closed", value: ov.closed, tone: "ink" },
               { label: "Dropped", value: ov.dropped, tone: "muted" },
               { label: "Lost", value: ov.lost, tone: "muted" },
@@ -866,7 +866,7 @@ export function AdminDashboard({
             cols="lg:grid-cols-4"
             tiles={[
               { label: "Publish on social media", value: ov.publish_on_social, tone: "attention", href: "/app/social-queue" },
-              { label: "Social Media Refresh queue", value: ov.republish_on_social, tone: "attention", href: "/app/social-queue" },
+              { label: "Republish queue", value: ov.republish_on_social, tone: "attention", href: "/app/social-queue" },
               { label: "Drop properties to update on social media", value: ov.drop_to_update_social, tone: "attention", href: "/app/social-queue" },
               { label: "Lost properties to update on social media", value: ov.lost_to_update_social, tone: "attention", href: "/app/social-queue" },
             ]}
@@ -878,7 +878,7 @@ export function AdminDashboard({
             cols="lg:grid-cols-4"
             tiles={[
               { label: "Publish pending approval", value: ov.publish_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=social" },
-              { label: "Social Media Refresh pending approval", value: ov.republish_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=social" },
+              { label: "Republish pending approval", value: ov.republish_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=social" },
             ]}
           />
           <TileGroup
@@ -957,7 +957,7 @@ export function AdminDashboard({
 
   const outcomes = [
     { name: "Added", value: ov.properties_added },
-    { name: "Social Media Refresh", value: ov.republished },
+    { name: "Republish", value: ov.republished },
     { name: "Closed", value: ov.closed },
     { name: "Dropped", value: ov.dropped },
     { name: "Lost", value: ov.lost },

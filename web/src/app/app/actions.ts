@@ -19,6 +19,7 @@ import {
   isGeminiConfigured,
 } from "@/lib/gemini/extract-property";
 import { diffPropertyFields } from "@/lib/property-field-diff";
+import { validateRequiredPropertyImage } from "@/lib/required-property-image";
 
 export type ExtractPropertyResult =
   | { ok: true; fields: Record<string, string>; notes: string[]; configured: true }
@@ -229,8 +230,15 @@ export async function createPropertyForImageUpload(
   });
 }
 
+/** Save once with a validated required image; upload retries reuse the resulting ref. */
+export async function createPropertyForAttachmentUpload(formData: FormData): Promise<ActionResult<{ id: string; ref_no: string }>> {
+  return toResult(() => saveProperty(formData));
+}
+
 async function saveProperty(formData: FormData) {
   const profile = await requireProfile();
+  await validateRequiredPropertyImage(formData);
+  if (!isDriveConfigured()) throw new Error("Image uploads are not configured. Please contact an administrator.");
   const supabase = await createClient();
   const { row, platforms } = await buildPropertyPayload(formData);
 
@@ -506,7 +514,7 @@ async function changePropertyStatus(formData: FormData) {
   const chosenPlatforms = new Set(formData.getAll("platforms").map((v) => str(v)));
   const republishPlatforms = options.platforms.filter((p) => chosenPlatforms.has(p));
   if (action === "Republish" && !republishPlatforms.length) {
-    throw new Error("Select at least one social media platform for Social Media Refresh.");
+    throw new Error("Select at least one social media platform for Republish.");
   }
 
   const { data: property, error } = await supabase
@@ -546,7 +554,7 @@ async function changePropertyStatus(formData: FormData) {
     if (upErr) throw upErr;
   }
 
-  const { error: eventErr } = await supabase.from("property_status_events").insert({
+  const { data: requestEvent, error: eventErr } = await supabase.from("property_status_events").insert({
     property_id: property.id,
     ref_no: property.ref_no,
     actor_id: profile.id,
@@ -554,8 +562,9 @@ async function changePropertyStatus(formData: FormData) {
     action,
     comment,
     requested_platforms: action === "Republish" ? republishPlatforms : [],
-  });
+  }).select("id").single();
   if (eventErr) throw eventErr;
+  if (!requestEvent) throw new Error("Could not record the change request");
 
   await logAudit({
     category: "property",
@@ -599,6 +608,7 @@ async function changePropertyStatus(formData: FormData) {
           property_id: property.id,
           ref_no: property.ref_no,
           approved_action: action,
+          source_request_id: requestEvent.id,
           approved_by: null,
           approved_at: null,
           requested_platforms: platforms,
@@ -608,6 +618,12 @@ async function changePropertyStatus(formData: FormData) {
         { onConflict: "ref_no" },
       );
       if (queueErr) throw queueErr;
+    } else {
+      const { error: taskError } = await service.from("change_request_tasks").update({
+        status: "completed", completed_at: new Date().toISOString(),
+        status_note: "Property status updated; no social media work required", updated_at: new Date().toISOString(), updated_by_name: profile.display_name,
+      }).eq("request_event_id", requestEvent.id);
+      if (taskError) throw taskError;
     }
   } else if (action === "Republish") {
     const { error: queueErr } = await service.from("social_media_queue").upsert(
@@ -615,6 +631,7 @@ async function changePropertyStatus(formData: FormData) {
         property_id: property.id,
         ref_no: property.ref_no,
         approved_action: "Republish",
+        source_request_id: requestEvent.id,
         approved_by: null,
         approved_at: null,
         requested_platforms: republishPlatforms,
@@ -624,9 +641,18 @@ async function changePropertyStatus(formData: FormData) {
       { onConflict: "ref_no" },
     );
     if (queueErr) throw queueErr;
+  } else if (action !== "Data Change") {
+    const { error: taskError } = await service.from("change_request_tasks").update({
+      status: "completed", completed_at: new Date().toISOString(),
+      status_note: "Property status updated", updated_at: new Date().toISOString(), updated_by_name: profile.display_name,
+    }).eq("request_event_id", requestEvent.id);
+    if (taskError) throw taskError;
   }
 
   revalidatePath(`/app/properties/${refNo}`);
   revalidatePath("/app/activity");
   revalidatePath("/app/social-queue");
+  revalidatePath("/app/admin-approvals");
+  revalidatePath("/app/my-requests");
+  revalidatePath("/app");
 }

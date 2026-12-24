@@ -17,6 +17,8 @@ import {
 } from "@/lib/social-property-access";
 import { loadSocialMediaStatus } from "@/lib/social-status";
 import { createClient } from "@/lib/supabase/server";
+import { propertyDocumentsConfigured } from "@/lib/property-document-storage";
+import { PropertyDocumentsPanel } from "./property-documents-panel";
 
 export async function loadPropertyDetail(refNoRaw: string) {
   const refNo = decodeURIComponent(refNoRaw).toUpperCase();
@@ -75,6 +77,7 @@ export async function loadPropertyDetail(refNoRaw: string) {
     options,
     canEdit,
     canChangeStatus: !socialOnly && (isAdmin || isOwner),
+    canManageDocuments: !socialOnly && (isAdmin || property.created_by === profile.id),
     socialOnly,
   };
 }
@@ -91,6 +94,7 @@ export async function PropertyDetailContent({ refNo }: DetailProps) {
     options,
     canEdit,
     canChangeStatus,
+    canManageDocuments,
     socialOnly,
   } = await loadPropertyDetail(refNo);
 
@@ -126,6 +130,7 @@ export async function PropertyDetailContent({ refNo }: DetailProps) {
         comments={property.comments}
         internalComments={socialOnly ? null : property.internal_comments}
       />
+      {canManageDocuments ? <PropertyDocumentsPanel refNo={property.ref_no} configured={propertyDocumentsConfigured()} /> : null}
     </PropertyDetailsView>
   );
 }

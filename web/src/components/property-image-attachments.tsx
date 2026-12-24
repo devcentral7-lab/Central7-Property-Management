@@ -16,6 +16,7 @@ type Props = {
   className?: string;
   onChange: (files: File[]) => void;
   onPreparing: (preparing: boolean) => void;
+  requireImage?: boolean;
 };
 
 export function PropertyImageAttachments({
@@ -25,6 +26,7 @@ export function PropertyImageAttachments({
   className = "",
   onChange,
   onPreparing,
+  requireImage = false,
 }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [preparing, setPreparing] = useState(false);
@@ -38,6 +40,7 @@ export function PropertyImageAttachments({
     const errors: string[] = [];
     try {
       for (const file of picked) {
+        if (!file.size) { errors.push(`${file.name}: empty files cannot be attached.`); continue; }
         const prepared = isImageMime(file.type) ? await prepareForUpload(file) : file;
         const mime = prepared.type || file.type || "application/octet-stream";
         const limit = maxBytesForMime(mime);
@@ -66,9 +69,9 @@ export function PropertyImageAttachments({
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-base font-semibold">Attachments</h2>
+          <h2 className="font-display text-base font-semibold">Photos & General Attachments{requireImage ? <span aria-hidden="true" className="text-[var(--danger)]"> *</span> : null}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Files upload when you save. Images go into the PDF report; other files stay in Drive.
+            Files upload when you save. Images go into the PDF report. Use Confidential Documents for legal or private files.
           </p>
         </div>
         <button
@@ -81,6 +84,7 @@ export function PropertyImageAttachments({
         </button>
         <input
           ref={picker}
+          aria-label="Choose property photos and attachments"
           type="file"
           multiple
           className="hidden"
@@ -97,6 +101,7 @@ export function PropertyImageAttachments({
           Attachments are not configured. Please contact an administrator.
         </p>
       ) : null}
+      {requireImage && !files.some((file) => isImageMime(file.type) && file.size > 0) ? <p className="mt-3 text-sm font-medium text-[var(--danger)]">At least one property image is required.</p> : null}
       {error ? (
         <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
           {error}

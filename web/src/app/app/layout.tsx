@@ -46,6 +46,7 @@ export default async function AppLayout({
   const nav: SidebarNavItem[] = isSocialManager
     ? [
         { href: "/app", label: "My Dashboard", icon: "home", match: "exact" },
+        { href: "/app/my-requests", label: "My Requests", icon: "activity" },
         {
           href: "/app/social-queue",
           label: "Social Media Queue",
@@ -55,6 +56,7 @@ export default async function AppLayout({
       ]
     : [
         { href: "/app", label: "My Dashboard", icon: "home", match: "exact" },
+        { href: "/app/my-requests", label: "My Requests", icon: "activity" },
         ...propertyNav,
         { href: "/app/complexes", label: "Apartment Complexes", icon: "building" },
         ...(isAdmin
@@ -78,6 +80,7 @@ export default async function AppLayout({
               },
               { href: "/app/activity", label: "Activity Log", icon: "activity" },
               { href: "/app/finance", label: "Finance", icon: "finance" },
+              { href: "/app/crm", label: "Client CRM", icon: "users" },
             ] as SidebarNavItem[])
           : []),
         ...(socialOk
