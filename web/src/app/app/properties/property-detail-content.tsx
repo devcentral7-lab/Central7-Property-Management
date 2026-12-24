@@ -9,7 +9,6 @@ import {
 } from "@/app/app/properties/property-details-view";
 import { requireProfile } from "@/lib/auth";
 import { loadFormOptions } from "@/lib/form-options";
-import { loadPropertyActivity } from "@/lib/property-activity";
 import { buildPropertyDetails } from "@/lib/property-details";
 import {
   isSocialOnlyViewer,
@@ -45,9 +44,9 @@ export async function loadPropertyDetail(refNoRaw: string) {
   const isAdmin = profile.role === "Admin";
   const canEdit = isAdmin && !socialOnly;
 
-  const [events, { data: complex }, options, social] =
+  const [{ data: lastEvent }, { data: complex }, options, social] =
     await Promise.all([
-      socialOnly ? Promise.resolve([]) : loadPropertyActivity(refNo),
+      socialOnly ? Promise.resolve({ data: null }) : supabase.from("property_status_events").select("requested_platforms").eq("ref_no", refNo).neq("requested_platforms", "{}").is("archived_at", null).order("occurred_at", { ascending: false }).limit(1).maybeSingle(),
       property.apartment_complex_id
         ? supabase
             .from("apartment_complexes")
@@ -72,7 +71,7 @@ export async function loadPropertyDetail(refNoRaw: string) {
     property: socialOnly
       ? { ...property, internal_comments: null, contact_name: null, contact_phone_1: null, contact_phone_2: null, contact_email: null, contact_type: null }
       : property,
-    events,
+    lastPlatforms: (lastEvent?.requested_platforms ?? []) as string[],
     details,
     options,
     canEdit,
@@ -89,7 +88,7 @@ type DetailProps = {
 export async function PropertyDetailContent({ refNo }: DetailProps) {
   const {
     property,
-    events,
+    lastPlatforms,
     details,
     options,
     canEdit,
@@ -109,11 +108,11 @@ export async function PropertyDetailContent({ refNo }: DetailProps) {
               options={options.statusChangeOptions}
               platforms={options.platforms}
               defaultPlatforms={
-                events.find((e) => e.requested_platforms.length)?.requested_platforms ?? []
+                lastPlatforms
               }
             />
           ) : null}
-          {!socialOnly ? <ActivityButton refNo={property.ref_no} events={events} /> : null}
+          {!socialOnly ? <ActivityButton key={property.ref_no} refNo={property.ref_no} /> : null}
           {!socialOnly ? <ExportPdfButton refNo={property.ref_no} /> : null}
           {canEdit ? (
             <Link

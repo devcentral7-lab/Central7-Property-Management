@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { LOOKUP_CACHE_TAG } from "@/lib/lookup-cache";
 import { requireProfile } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import {
@@ -36,7 +37,6 @@ export type CityStats = {
 
 type Result = { ok: true } | { ok: false; error: string };
 
-const PAGE = 1000;
 const MAX_NAME = 60;
 
 async function requireAdmin() {
@@ -51,6 +51,7 @@ async function saveCities(list: string[]) {
     .from("app_settings")
     .upsert({ key: CITIES_SETTING_KEY, value: sortCities(list), updated_at: new Date().toISOString() });
   if (error) throw new Error(error.message);
+  updateTag(LOOKUP_CACHE_TAG);
   revalidatePath("/app", "layout");
 }
 
@@ -146,7 +147,10 @@ type Bucket = CityStatsRow & { typeCounts: Map<string, number> };
 export async function loadCityStats(): Promise<CityStats> {
   await requireAdmin();
   const supabase = await createClient();
-  const cities = await loadCities();
+  const [cities, { data: grouped, error: statsError }] = await Promise.all([
+    loadCities(), supabase.rpc("admin_city_counts"),
+  ]);
+  if (statsError) throw new Error(statsError.message);
 
   const buckets = new Map<string, Bucket>();
   const bucket = (name: string, inList: boolean) => {
@@ -160,38 +164,23 @@ export async function loadCityStats(): Promise<CityStats> {
   };
   for (const c of cities) bucket(c, true);
 
-  const { count, error: countErr } = await supabase
-    .from("properties")
-    .select("id", { count: "exact", head: true });
-  if (countErr) throw new Error(countErr.message);
-  const pages = await Promise.all(
-    Array.from({ length: Math.ceil((count ?? 0) / PAGE) }, async (_, i) => {
-      const { data, error } = await supabase
-        .from("properties")
-        .select("city, status, opportunity_type, property_type")
-        .order("id")
-        .range(i * PAGE, i * PAGE + PAGE - 1);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-  );
-
   let totalListings = 0;
   let noCity = 0;
-  for (const p of pages.flat()) {
-    totalListings += 1;
+  for (const p of (grouped ?? []) as { city: string | null; status: string; opportunity_type: string; property_type: string; count: number }[]) {
+    const amount = Number(p.count);
+    totalListings += amount;
     const city = cleanCityName(String(p.city ?? ""));
     if (!city) {
-      noCity += 1;
+      noCity += amount;
       continue;
     }
     const b = bucket(city, false);
-    b.total += 1;
-    if (p.status === "Active") b.active += 1;
-    if (p.opportunity_type === "Sell") b.sell += 1;
-    else if (String(p.opportunity_type ?? "").startsWith("Rent")) b.rent += 1;
+    b.total += amount;
+    if (p.status === "Active") b.active += amount;
+    if (p.opportunity_type === "Sell") b.sell += amount;
+    else if (String(p.opportunity_type ?? "").startsWith("Rent")) b.rent += amount;
     const type = String(p.property_type ?? "").trim();
-    if (type) b.typeCounts.set(type, (b.typeCounts.get(type) ?? 0) + 1);
+    if (type) b.typeCounts.set(type, (b.typeCounts.get(type) ?? 0) + amount);
   }
 
   const rows = [...buckets.values()].map(({ typeCounts, ...row }) => ({

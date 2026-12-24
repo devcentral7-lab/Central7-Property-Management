@@ -1,6 +1,7 @@
 import { Pager } from "@/components/pager";
 import { PAGE_SIZE } from "@/lib/constants";
 import { loadFormOptions } from "@/lib/form-options";
+import { loadLookupSnapshot } from "@/lib/lookup-cache";
 import {
   appendSearchFilters,
   applySearchFilters,
@@ -35,15 +36,10 @@ export async function PropertySearchPanel({ filters, page, isAdmin = false }: Pr
   const to = from + PAGE_SIZE - 1;
 
   const supabase = await createClient();
-  const [options, { data: complexData }, { data: creatorData }] = await Promise.all([
+  const [options, lookups, { data, count, error }] = await Promise.all([
     loadFormOptions(),
-    supabase.from("apartment_complexes").select("id, name").order("name"),
-    supabase.rpc("property_creator_names"),
-  ]);
-  const complexes = (complexData ?? []) as { id: string; name: string }[];
-  const creators = (creatorData ?? []) as string[];
-
-  const { data, count, error } = await applySearchFilters(
+    loadLookupSnapshot(),
+    applySearchFilters(
     supabase
       .from("properties")
       .select(
@@ -53,7 +49,10 @@ export async function PropertySearchPanel({ filters, page, isAdmin = false }: Pr
     filters,
   )
     .order("created_at", { ascending: false })
-    .range(from, to);
+    .range(from, to),
+  ]);
+  const complexes = lookups.complexes;
+  const creators = lookups.creators;
 
   if (error) {
     return (

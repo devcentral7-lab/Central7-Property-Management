@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/types";
 
@@ -15,7 +16,7 @@ export type SessionActor =
   | { kind: "agent"; agent: AgentAccount }
   | { kind: "none" };
 
-export async function getSessionActor(): Promise<SessionActor> {
+export const getSessionActor = cache(async (): Promise<SessionActor> => {
   const supabase = await createClient();
   const {
     data: { user },
@@ -43,7 +44,7 @@ export async function getSessionActor(): Promise<SessionActor> {
   }
 
   return { kind: "none" };
-}
+});
 
 export async function requireProfile(): Promise<Profile> {
   const actor = await getSessionActor();

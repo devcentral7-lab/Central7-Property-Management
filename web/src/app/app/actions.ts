@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { LOOKUP_CACHE_TAG } from "@/lib/lookup-cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -274,6 +275,7 @@ async function saveProperty(formData: FormData) {
   if (!property) {
     throw new Error("Could not assign a reference number. Please try again.");
   }
+  updateTag(LOOKUP_CACHE_TAG);
 
   if (!row.do_not_publish) {
     const { error: eventErr } = await supabase.from("property_status_events").insert({
@@ -382,6 +384,7 @@ async function editProperty(formData: FormData) {
   if (error) throw error;
 
   const wasDoNotPublish = Boolean(existing.do_not_publish);
+  updateTag(LOOKUP_CACHE_TAG);
   const nowDoNotPublish = Boolean(row.do_not_publish);
   const publishToggledOn = wasDoNotPublish && !nowDoNotPublish;
   const publishToggledOff = !wasDoNotPublish && nowDoNotPublish;

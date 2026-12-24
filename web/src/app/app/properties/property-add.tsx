@@ -6,6 +6,7 @@ import { FORM_LIST_META, loadFormOptions } from "@/lib/form-options";
 import { createClient } from "@/lib/supabase/server";
 import { isDriveConfigured } from "@/lib/drive/photos";
 import { propertyDocumentsConfigured } from "@/lib/property-document-storage";
+import { loadComplexOptions } from "@/lib/complexes-server";
 
 type Props = {
   isAdmin: boolean;
@@ -18,8 +19,8 @@ export async function PropertyAddPanel({ isAdmin, section }: Props) {
   }
 
   const supabase = await createClient();
-  const [{ data: complexes }, options, { data: refRow }] = await Promise.all([
-    supabase.from("apartment_complexes").select("id, name").order("name"),
+  const [complexes, options, { data: refRow }] = await Promise.all([
+    loadComplexOptions(),
     loadFormOptions(),
     section === "add"
       ? supabase.rpc("next_property_ref")

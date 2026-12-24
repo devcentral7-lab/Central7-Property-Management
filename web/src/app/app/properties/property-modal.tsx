@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { ClickableRow } from "@/components/clickable-row";
 import { ActivityButton } from "@/app/app/properties/activity-button";
 import { ExportPdfButton } from "@/app/app/properties/export-pdf-button";
@@ -20,7 +21,7 @@ import {
   NotesCards,
   PropertyDetailsView,
 } from "@/app/app/properties/property-details-view";
-import { PropertyForm } from "@/app/app/properties/new/property-form";
+const PropertyForm = dynamic(() => import("@/app/app/properties/new/property-form").then((module) => module.PropertyForm), { loading: () => <p className="py-6 text-sm text-[var(--muted)]">Loading editor…</p> });
 import {
   getPropertyModalData,
   type PropertyModalData,
@@ -149,7 +150,7 @@ function ViewBody({
               onDone={onRefresh}
             />
           ) : null}
-          {!data.restrictedView ? <ActivityButton refNo={data.refNo} events={data.events} /> : null}
+          {!data.restrictedView ? <ActivityButton key={data.refNo} refNo={data.refNo} /> : null}
           {!data.restrictedView ? <ExportPdfButton refNo={data.refNo} /> : null}
           {!data.restrictedView ? <SharePdfButton refNo={data.refNo} text={shareText(data)} /> : null}
           {data.canEdit ? (
@@ -193,7 +194,7 @@ export function PropertyModalProvider({ children }: { children: ReactNode }) {
       error: null,
       data: null,
     });
-    void getPropertyModalData(normalized).then((result) => {
+    void getPropertyModalData(normalized, mode === "edit").then((result) => {
       setState((prev) => {
         if (prev.refNo !== normalized || !prev.open) return prev;
         if (!result.ok) {
@@ -265,7 +266,7 @@ export function PropertyModalProvider({ children }: { children: ReactNode }) {
         {state.data && state.mode === "view" ? (
           <ViewBody
             data={state.data}
-            onEdit={() => setState((prev) => ({ ...prev, mode: "edit" }))}
+            onEdit={() => state.data?.editReady ? setState((prev) => ({ ...prev, mode: "edit" })) : load(state.data!.refNo, "edit")}
             onRefresh={refresh}
           />
         ) : null}

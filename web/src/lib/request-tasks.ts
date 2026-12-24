@@ -16,13 +16,9 @@ export async function loadMyRequestTasks({ page = 1, status = "", q = "", limit 
   if (term) query = query.or(["ref_no", "request_action", "request_notes"].map((column) => `${column}.ilike.%${term}%`).join(","));
   const [result, counts] = await Promise.all([
     query.order("created_at", { ascending: false }).order("id", { ascending: false }).range((currentPage - 1) * size, currentPage * size - 1),
-    Promise.all(REQUEST_TASK_STATUSES.map(async (value) => {
-      const { count, error } = await supabase.from("change_request_tasks").select("id", { count: "exact", head: true })
-        .eq("requester_id", profile.id).eq("status", value);
-      if (error) throw new Error("Could not load your request tasks. Please refresh to try again.");
-      return [value, count ?? 0] as const;
-    })),
+    supabase.rpc("my_request_task_counts"),
   ]);
-  if (result.error) throw new Error("Could not load your request tasks. Please refresh to try again.");
-  return { tasks: (result.data ?? []) as RequestTask[], total: result.count ?? 0, counts: Object.fromEntries(counts) as Record<RequestTaskStatus, number>, status: selectedStatus, page: currentPage };
+  if (result.error || counts.error) throw new Error("Could not load your request tasks. Please refresh to try again.");
+  const totals = (counts.data ?? {}) as Record<string, number>;
+  return { tasks: (result.data ?? []) as RequestTask[], total: result.count ?? 0, counts: Object.fromEntries(REQUEST_TASK_STATUSES.map((key) => [key, Number(totals[key] ?? 0)])) as Record<RequestTaskStatus, number>, status: selectedStatus, page: currentPage };
 }

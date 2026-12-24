@@ -5,6 +5,7 @@ import {
   type DashboardRange,
 } from "@/lib/dashboard-period";
 import { loadFormOptions } from "@/lib/form-options";
+import { loadLookupSnapshot } from "@/lib/lookup-cache";
 import { createClient } from "@/lib/supabase/server";
 
 export type NamedCount = { name: string; value: number };
@@ -119,7 +120,7 @@ function num(v: unknown): number {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PAGE = 1000;
+
 /** Longer ranges chart listings added per month instead of per day. */
 const MAX_TREND_DAYS = 400;
 
@@ -153,42 +154,6 @@ function localDayKey(t: number): string {
 }
 
 /** Per-agent monthly counts for a past year, and daily counts for its December. */
-async function pastYearAgentBuckets(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  from: Date,
-  to: Date,
-): Promise<Pick<DetailsRaw, "monthly_by_agent" | "daily_by_agent">> {
-  const monthly = new Map<string, number>();
-  const daily = new Map<string, number>();
-  for (let start = 0; ; start += PAGE) {
-    const { data, error } = await supabase
-      .from("properties")
-      .select("created_at, created_by_name")
-      .gte("created_at", from.toISOString())
-      .lt("created_at", to.toISOString())
-      .order("id")
-      .range(start, start + PAGE - 1);
-    if (error) throw error;
-    for (const p of data ?? []) {
-      const key = localDayKey(Date.parse(p.created_at as string));
-      const agent = String(p.created_by_name ?? "").trim() || "(Unassigned)";
-      const month = `${key.slice(0, 7)}\u0000${agent}`;
-      monthly.set(month, (monthly.get(month) ?? 0) + 1);
-      if (key.slice(5, 7) === "12") {
-        const day = `${key.slice(8, 10)}\u0000${agent}`;
-        daily.set(day, (daily.get(day) ?? 0) + 1);
-      }
-    }
-    if (!data || data.length < PAGE) break;
-  }
-  const rows = (m: Map<string, number>): BucketRow[] =>
-    [...m.entries()].map(([k, value]) => {
-      const [bucket, agent] = k.split("\u0000");
-      return { bucket, agent, value };
-    });
-  return { monthly_by_agent: rows(monthly), daily_by_agent: rows(daily) };
-}
-
 type BucketRow = { bucket: string; agent: string; value: number | string };
 
 function agentMatrix(rows: BucketRow[], buckets: string[]): AgentMatrix {
@@ -314,87 +279,44 @@ export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAn
   const supabase = await createClient();
   const now = new Date();
   const currentYear = colomboYear(now);
-  const { data: firstRow, error: firstErr } = await supabase
-    .from("properties")
-    .select("created_at")
-    .order("created_at")
-    .limit(1)
-    .maybeSingle();
-  if (firstErr) throw firstErr;
-  const first = firstRow?.created_at ? new Date(firstRow.created_at as string) : now;
+  const lookups = await loadLookupSnapshot();
+  const first = lookups.first_created_at ? new Date(lookups.first_created_at) : now;
   const { from, to } = periodBounds(range, now, first);
   const pastYear = range.period === "year" && range.year < currentYear;
   const fromIso = from.toISOString();
   const toIso = to.toISOString();
 
-  const [
-    kpiRes,
-    countsRes,
-    dayRes,
-    creatorRes,
-    eventsRes,
-    socialRes,
-    republishRes,
-    overviewRes,
-    agentRes,
-    breakdownRes,
-    detailsRes,
-    options,
-    pastYearBuckets,
-  ] = await Promise.all([
-    supabase.rpc("inventory_kpi_counts"),
-    supabase.rpc("dashboard_listing_counts"),
-    supabase.rpc("listings_created_by_day", {
-      p_from: fromIso,
-      p_to: toIso,
-    }),
-    supabase.rpc("listings_by_creator", {
-      p_from: fromIso,
-      p_to: toIso,
-      p_limit: 8,
-    }),
-    supabase.rpc("status_event_action_counts", {
-      p_from: fromIso,
-      p_to: toIso,
-      p_actions: ["Drop", "Lost", "Closed", "Republish"],
-    }),
-    supabase
-      .from("social_media_queue")
-      .select("*", { count: "exact", head: true })
-      .not("approved_at", "is", null)
-      .is("completed_at", null),
-    supabase
-      .from("republish_queue")
-      .select("*", { count: "exact", head: true })
-      .is("completed_at", null),
-    supabase.rpc("admin_company_overview", { p_from: fromIso, p_to: toIso }),
-    supabase.rpc("listings_by_creator_contact", {
-      p_from: fromIso,
-      p_to: toIso,
-      p_limit: 12,
-    }),
-    supabase.rpc("dashboard_inventory_breakdowns", { p_city_limit: 11 }),
-    supabase.rpc("admin_dashboard_details", { p_from: fromIso, p_to: toIso }),
+  const [options, { data: rawBundle, error: bundleError }] = await Promise.all([
     loadFormOptions(),
-    pastYear ? pastYearAgentBuckets(supabase, from, to) : null,
+    supabase.rpc("admin_dashboard_bundle", { p_from: fromIso, p_to: toIso, p_past_year: pastYear }),
   ]);
-
-  const errors = [
-    kpiRes.error,
-    countsRes.error,
-    dayRes.error,
-    creatorRes.error,
-    eventsRes.error,
-    socialRes.error,
-    republishRes.error,
-    overviewRes.error,
-    agentRes.error,
-    breakdownRes.error,
-    detailsRes.error,
-  ].filter(Boolean);
-  if (errors.length) {
-    throw new Error(errors.map((e) => e!.message).join("; "));
-  }
+  if (bundleError) throw new Error(bundleError.message);
+  const bundle = rawBundle as {
+    kpi: Record<string, unknown>;
+    counts: { status: string; property_type: string; cnt: number | string }[];
+    days: { day: string; cnt: number | string }[];
+    creators: { created_by_name: string; cnt: number | string }[];
+    events: { action: string; cnt: number | string }[];
+    socialOpen: number; republishOpen: number;
+    overview: Record<string, unknown>;
+    agents: unknown[];
+    breakdown: unknown;
+    details: DetailsRaw;
+    pastYearBuckets: Pick<DetailsRaw, "monthly_by_agent" | "daily_by_agent"> | null;
+    ikmanPending: number; ikmanReady: number;
+  };
+  const kpiRes = { data: bundle.kpi };
+  const countsRes = { data: bundle.counts };
+  const dayRes = { data: bundle.days };
+  const creatorRes = { data: bundle.creators };
+  const eventsRes = { data: bundle.events };
+  const socialRes = { count: bundle.socialOpen };
+  const republishRes = { count: bundle.republishOpen };
+  const overviewRes = { data: bundle.overview };
+  const agentRes = { data: bundle.agents };
+  const breakdownRes = { data: bundle.breakdown };
+  const detailsRes = { data: bundle.details };
+  const pastYearBuckets = bundle.pastYearBuckets;
 
   const kpiRow = Array.isArray(kpiRes.data) ? kpiRes.data[0] : kpiRes.data;
   const inventoryRows = (countsRes.data ?? []) as Array<{
@@ -454,16 +376,8 @@ export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAn
   const allCities = toNamed(breakdown.active_cities);
   const isCatchAll = (name: string) => /^(other|unspecified)$/i.test(name.trim());
 
-  const [ikmanPendingRes, ikmanReadyRes] = await Promise.all([
-    supabase
-      .from("ikman_republish_items")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending_owner"),
-    supabase
-      .from("ikman_republish_items")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "approved_by_owner"),
-  ]);
+  const ikmanPendingRes = { count: bundle.ikmanPending };
+  const ikmanReadyRes = { count: bundle.ikmanReady };
 
   const ov = (overviewRes.data ?? {}) as Record<string, unknown>;
   const overview = {

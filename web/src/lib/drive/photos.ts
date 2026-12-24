@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
 import { Readable } from "stream";
-import { google, type drive_v3 } from "googleapis";
+import type { drive_v3 } from "googleapis";
 import { isImageMime, maxBytesForMime } from "@/lib/drive/constants";
 import type { DrivePhoto } from "@/lib/drive/types";
 
@@ -44,16 +44,16 @@ function loadServiceAccount(): Record<string, unknown> {
   }
 }
 
-let cachedDrive: drive_v3.Drive | null = null;
+let cachedDrive: Promise<drive_v3.Drive> | null = null;
 
-export function getDriveClient(): drive_v3.Drive {
+export async function getDriveClient(): Promise<drive_v3.Drive> {
   if (cachedDrive) return cachedDrive;
-  const credentials = loadServiceAccount();
-  const auth = new google.auth.GoogleAuth({
-    credentials,
-    scopes: ["https://www.googleapis.com/auth/drive"],
-  });
-  cachedDrive = google.drive({ version: "v3", auth });
+  cachedDrive = (async () => {
+    const { google } = await import("googleapis");
+    const credentials = loadServiceAccount();
+    const auth = new google.auth.GoogleAuth({ credentials, scopes: ["https://www.googleapis.com/auth/drive"] });
+    return google.drive({ version: "v3", auth });
+  })().catch((error) => { cachedDrive = null; throw error; });
   return cachedDrive;
 }
 
@@ -64,7 +64,7 @@ function escapeDriveQuery(value: string): string {
 export async function findPropertyFolderId(
   refNo: string,
 ): Promise<string | null> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const root = photosRootId();
   const name = refNo.toUpperCase();
   const res = await drive.files.list({
@@ -86,7 +86,7 @@ export async function getOrCreatePropertyFolder(refNo: string): Promise<string> 
   const existing = await findPropertyFolderId(refNo);
   if (existing) return existing;
 
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const root = photosRootId();
   const created = await drive.files.create({
     requestBody: {
@@ -110,7 +110,7 @@ async function listPropertyFiles(
   const folderId = await findPropertyFolderId(refNo);
   if (!folderId) return [];
 
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const files: DrivePhoto[] = [];
   let pageToken: string | undefined;
   const mimeFilter = imagesOnly
@@ -162,7 +162,7 @@ export async function uploadPropertyPhotos(
 ): Promise<DrivePhoto[]> {
   if (!files.length) return [];
   const folderId = await getOrCreatePropertyFolder(refNo);
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const uploaded: DrivePhoto[] = [];
 
   for (const file of files) {
@@ -208,7 +208,7 @@ export async function assertFileInPropertyFolder(
   refNo: string,
   imagesOnly = false,
 ): Promise<{ id: string; name: string; mimeType: string }> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const folderId = await findPropertyFolderId(refNo);
   if (!folderId) throw new DrivePhotosError("Property photo folder not found");
 
@@ -242,7 +242,7 @@ export async function resolvePhotoRef(
   imagesOnly = true,
 ): Promise<string | null> {
   if (!isDriveConfigured()) return null;
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const root = photosRootId();
   const meta = await drive.files.get({
     fileId,
@@ -270,7 +270,7 @@ export async function downloadPhoto(
   fileId: string,
   imagesOnly = true,
 ): Promise<{ buffer: Buffer; mimeType: string; name: string }> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const meta = await drive.files.get({
     fileId,
     fields: "id, name, mimeType, trashed",
@@ -298,7 +298,7 @@ export async function deletePropertyPhoto(
   fileId: string,
 ): Promise<void> {
   await assertFileInPropertyFolder(fileId, refNo);
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   await drive.files.update({
     fileId,
     requestBody: { trashed: true },
@@ -314,7 +314,7 @@ export async function renamePropertyPhoto(
   const trimmed = name.trim();
   if (!trimmed) throw new DrivePhotosError("Name is required");
   await assertFileInPropertyFolder(fileId, refNo);
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const updated = await drive.files.update({
     fileId,
     requestBody: { name: trimmed },
