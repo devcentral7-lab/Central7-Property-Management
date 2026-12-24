@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PopupDialog } from "@/components/popup-dialog";
 import { Pill, fieldClass, labelClass } from "@/app/app/user-management/ui";
 import { CRM_CONTACT_SOURCES, crmDate, crmDateIso, type CrmCallRecord, type CrmClient, type CrmClientDetail, type CrmContactCommand, type CrmContactSaved, type CrmContactSelection } from "@/lib/crm";
 import { getCrmCall, getCrmClient, searchCrmInquiries } from "./actions";
 import { CallFields } from "./call-fields";
 import { CrmHistory } from "./history";
+import { RecordSearch } from "./record-search";
 
 const primary = "rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-deep)] disabled:opacity-50";
 const secondary = "rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold hover:bg-[var(--bg)] disabled:opacity-50";
@@ -91,33 +92,10 @@ export function CrmContactDialog({ selection, pending, saveError, run, onClose, 
 }
 
 export function ExistingInquiryPicker({ clientId, required = false }: { clientId: string; required?: boolean }) {
-  const [term, setTerm] = useState("");
-  const [page, setPage] = useState(0);
-  const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<{ id: string; title: string } | null>(null);
-  const [result, setResult] = useState<{ key: string; rows: { id: string; title: string }[]; hasMore: boolean; error?: string } | null>(null);
-  const key = clientId + ":" + term + ":" + page + ":" + retry;
-  const loading = result?.key !== key;
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      searchCrmInquiries(clientId, term, page).then((response) => {
-        if (active) setResult(response.ok ? { key, ...response.data } : { key, rows: [], hasMore: false, error: response.error });
-      }).catch(() => { if (active) setResult({ key, rows: [], hasMore: false, error: "Could not load inquiries. Try again." }); });
-    }, 250);
-    return () => { active = false; clearTimeout(timer); };
-  }, [clientId, term, page, key]);
-  const rows = loading ? [] : result?.rows ?? [];
-  return <div className="space-y-2">
-    <label className={labelClass}>Find Existing Inquiry<input type="search" value={term} onChange={(event) => { setTerm(event.target.value); setPage(0); }} className={fieldClass} placeholder="Search inquiry title" /></label>
-    <label className={labelClass}>Link to Inquiry{required ? " *" : " (Optional)"}<select name="case_id" required={required} value={selected?.id ?? ""} onChange={(event) => setSelected(rows.find((row) => row.id === event.target.value) ?? null)} className={fieldClass}>
-      <option value="">{loading ? "Loading inquiries…" : "No inquiry selected"}</option>
-      {selected && !rows.some((row) => row.id === selected.id) ? <option value={selected.id}>{selected.title}</option> : null}
-      {rows.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}
-    </select></label>
-    {!loading && result?.error ? <p role="alert" className="text-xs text-[var(--danger)]">{result.error} <button type="button" className="underline" onClick={() => setRetry((v) => v + 1)}>Retry</button></p> : null}
-    <div className="flex justify-between text-xs"><button type="button" disabled={loading || page === 0} onClick={() => setPage(page - 1)}>Previous inquiries</button><button type="button" disabled={loading || !result?.hasMore} onClick={() => setPage(page + 1)}>More inquiries</button></div>
-  </div>;
+  const load = useCallback((term: string, page: number) => searchCrmInquiries(clientId, term, page), [clientId]);
+  return <RecordSearch label="Find Existing Inquiry" placeholder="Search inquiry title" name="case_id" required={required} showRecent
+    selected={selected} onSelect={setSelected} load={load} getLabel={(inquiry) => inquiry.title} emptyLabel="No inquiries found." selectionLabel="inquiry" />;
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
