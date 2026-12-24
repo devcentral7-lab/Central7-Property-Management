@@ -5,6 +5,7 @@ import { FormListEditor } from "@/app/app/form-options/form-list-editor";
 import { FORM_LIST_META, loadFormOptions } from "@/lib/form-options";
 import { createClient } from "@/lib/supabase/server";
 import { isDriveConfigured } from "@/lib/drive/photos";
+import { propertyDocumentsConfigured } from "@/lib/property-document-storage";
 
 type Props = {
   isAdmin: boolean;
@@ -70,6 +71,7 @@ export async function PropertyAddPanel({ isAdmin, section }: Props) {
           options={options}
           nextRef={nextRef}
           driveConfigured={isDriveConfigured()}
+          documentsConfigured={propertyDocumentsConfigured()}
         />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">

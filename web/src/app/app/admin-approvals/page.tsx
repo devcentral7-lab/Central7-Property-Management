@@ -42,6 +42,7 @@ type FeedRow = {
     resolved_by: string | null;
     resolution_note: string | null;
     queue_status: SocialQueueStatus | null;
+    task_status?: string | null;
   };
 };
 
@@ -75,6 +76,7 @@ type DataChangeRow = {
   resolved_by: string | null;
   resolution_note: string | null;
   property: Embedded<PropertyBits>;
+  task?: Embedded<{ status: string }>;
 };
 
 function EventRow({
@@ -117,7 +119,7 @@ function IntentPill({ intent }: { intent: string }) {
       : "border-rose-200 bg-rose-50 text-rose-800";
   const label =
     intent === "Republish"
-      ? "Social Media Refresh"
+      ? "Republish"
       : intent === "Do Not Publish"
         ? "Do Not Publish"
         : intent;
@@ -196,6 +198,7 @@ function MobileReview({ e }: { e: FeedRow }) {
           resolvedBy={e.data_change.resolved_by}
           note={e.data_change.resolution_note}
           queueStatus={e.data_change.queue_status}
+          taskStatus={e.data_change.task_status}
         />
       </div>
     );
@@ -291,7 +294,7 @@ export default async function AdminApprovalsPage({
     let query = supabase
       .from("property_status_events")
       .select(
-        "id, occurred_at, ref_no, actor_name, comment, resolved_at, resolved_by, resolution_note, property:properties(property_type, opportunity_type, city)",
+        "id, occurred_at, ref_no, actor_name, comment, resolved_at, resolved_by, resolution_note, property:properties(property_type, opportunity_type, city), task:change_request_tasks(status)",
         { count: "exact" },
       )
       .eq("action", "Data Change")
@@ -453,6 +456,7 @@ export default async function AdminApprovalsPage({
         resolved_by: row.resolved_by,
         resolution_note: row.resolution_note,
         queue_status: sentToQueue && queueRow ? socialStatus(queueRow) : null,
+        task_status: (Array.isArray(row.task) ? row.task[0] : row.task)?.status ?? null,
       },
     });
   }
@@ -663,6 +667,7 @@ export default async function AdminApprovalsPage({
                             resolvedBy={e.data_change.resolved_by}
                             note={e.data_change.resolution_note}
                             queueStatus={e.data_change.queue_status}
+                            taskStatus={e.data_change.task_status}
                           />
                         ) : (
                           <span className="text-xs text-[var(--muted)]">—</span>

@@ -58,6 +58,7 @@ export async function searchRefNumbers(term: string): Promise<RefMatch[]> {
 
 export async function searchPropertiesByParagraph(
   paragraph: string,
+  includeAdvanced = false,
 ): Promise<ParagraphSearchResult> {
   try {
     await requireProfile();
@@ -85,7 +86,8 @@ export async function searchPropertiesByParagraph(
   try {
     const [options, cities, complexes] = await Promise.all([loadFormOptions(), loadCities(), loadComplexOptions()]);
     const { fields } = await extractPropertyFieldsWithGemini(text, options, true, { cities, complexes });
-    const filters = quickSearchFilters(paragraphFieldsToFilters(fields));
+    const extracted = paragraphFieldsToFilters(fields);
+    const filters = includeAdvanced ? extracted : quickSearchFilters(extracted);
     if (!Object.keys(filters).length) {
       return { ok: false, error: "No filter details found. Include a city, property type, opportunity, furnishing, price, or paste C7 reference numbers." };
     }

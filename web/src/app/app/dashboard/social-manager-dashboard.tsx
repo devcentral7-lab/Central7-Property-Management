@@ -38,7 +38,7 @@ function Num({ value, strong = false }: { value: number; strong?: boolean }) {
 
 const COLS: { key: keyof SocialDailyRow; label: string }[] = [
   { key: "published", label: "Published" },
-  { key: "republished", label: "Social Media Refresh" },
+  { key: "republished", label: "Republish" },
   { key: "drop", label: "Drop" },
   { key: "lost", label: "Lost" },
   { key: "hold", label: "Hold" },
@@ -132,7 +132,7 @@ export function SocialManagerDashboard({
         {(
           [
             { label: "Published", value: published, color: BRAND.active },
-            { label: "Social Media Refresh", value: republished, color: BRAND.charcoal },
+            { label: "Republish", value: republished, color: BRAND.charcoal },
             { label: "Remaining to publish", value: remainingPublish, color: BRAND.red },
             { label: "Remaining to refresh", value: remainingRepublish, color: BRAND.stone },
           ] as const

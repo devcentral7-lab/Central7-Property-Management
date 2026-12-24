@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { PopupDialog } from "@/components/popup-dialog";
 import type { PropertyActivityEvent } from "@/lib/property-activity";
 
 export type ActivityEvent = Pick<
   PropertyActivityEvent,
-  "id" | "action" | "actor_name" | "handled_by" | "handled_label" | "awaiting_admin" | "comment" | "occurred_at"
+  "id" | "history_kind" | "action" | "actor_name" | "handled_by" | "handled_label" | "awaiting_admin" | "comment" | "occurred_at"
 >;
 
 const WHEN = new Intl.DateTimeFormat("en-GB", {
@@ -26,12 +26,20 @@ function formatWhen(value: string | null) {
 
 export function ActivityButton({ refNo, events }: { refNo: string; events: ActivityEvent[] }) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"normal" | "crm">("normal");
+  const id = useId();
+  const groups = {
+    normal: events.filter((event) => event.history_kind !== "crm"),
+    crm: events.filter((event) => event.history_kind === "crm"),
+  };
+  const tabs = [{ key: "normal", label: "Normal" }, { key: "crm", label: "CRM" }] as const;
+  const visible = groups[tab];
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => { setTab("normal"); setOpen(true); }}
         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] px-4 py-2 text-sm font-semibold hover:bg-[var(--bg-accent)]"
       >
         <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
@@ -47,9 +55,37 @@ export function ActivityButton({ refNo, events }: { refNo: string; events: Activ
       </button>
 
       <PopupDialog open={open} onClose={() => setOpen(false)} title="History" subtitle={refNo}>
-        {events.length ? (
+        <div role="tablist" aria-label="History type" className="flex gap-2 border-b border-[var(--line)]">
+          {tabs.map((item, index) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              id={`${id}-${item.key}-tab`}
+              aria-label={item.label}
+              aria-selected={tab === item.key}
+              aria-controls={`${id}-panel`}
+              tabIndex={tab === item.key ? 0 : -1}
+              onClick={() => setTab(item.key)}
+              onKeyDown={(event) => {
+                const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
+                  : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
+                  : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
+                if (next === null) return;
+                event.preventDefault();
+                setTab(tabs[next].key);
+                document.getElementById(`${id}-${tabs[next].key}-tab`)?.focus();
+              }}
+              className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${tab === item.key ? "border-[var(--brand)] text-[var(--brand)]" : "border-transparent text-[var(--muted)] hover:text-[var(--ink)]"}`}
+            >
+              {item.label}<span aria-hidden="true" className="rounded-full bg-[var(--bg-accent)] px-1.5 text-xs text-[var(--muted)]">{groups[item.key].length}</span>
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}-tab`} tabIndex={0} className="pt-4 focus:outline-none">
+        {visible.length ? (
           <ol className="relative space-y-4 border-l border-[var(--line)] pl-5">
-            {events.map((e, i) => {
+            {visible.map((e, i) => {
               const when = formatWhen(e.occurred_at);
               const detailLines = (e.comment ?? "")
                 .split("\n")
@@ -97,8 +133,9 @@ export function ActivityButton({ refNo, events }: { refNo: string; events: Activ
             })}
           </ol>
         ) : (
-          <p className="py-6 text-center text-sm text-[var(--muted)]">No activity yet.</p>
+          <p className="py-6 text-center text-sm text-[var(--muted)]">{tab === "crm" ? "No CRM activity yet." : "No normal activity yet."}</p>
         )}
+        </div>
       </PopupDialog>
     </>
   );

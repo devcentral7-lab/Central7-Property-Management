@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { PlainNumberInput } from "@/components/plain-number-input";
 import { RangeFilter } from "@/components/range-filter";
@@ -12,6 +12,7 @@ import { COMMERCIAL_SUBTYPES } from "@/lib/constants";
 import type { FormOptions } from "@/lib/form-options";
 import { SOCIAL_FILTERS } from "@/lib/social-filters";
 import type { SearchFilterValues } from "@/lib/property-search-filters";
+import { searchFiltersFromParams } from "@/lib/property-search-filters";
 
 export type { SearchFilterValues };
 
@@ -27,9 +28,19 @@ type Props = {
   filters: SearchFilterValues;
   complexes: { id: string; name: string }[];
   creators?: string[];
+  /** Reuse the search editor inside CRM without URL navigation. */
+  onFiltersChange?: (filters: SearchFilterValues) => void;
+  description?: string;
+  onDescriptionChange?: (description: string) => void;
+  onSearchApplied?: (description: string) => void;
+  formId?: string;
+  /** Quick Search only; mounted filter fields still supply parsed CRM requirements. */
+  compact?: boolean;
+  /** Optional actions beside Quick Search, used by embedded CRM requirements. */
+  quickSearchActions?: ReactNode;
 };
 
-export function PropertySearchForm({ options, filters, complexes, creators = [] }: Props) {
+export function PropertySearchForm({ options, filters, complexes, creators = [], onFiltersChange, description, onDescriptionChange, onSearchApplied, formId = "property-filters", compact = false, quickSearchActions }: Props) {
   const router = useRouter();
   const cities = useCities();
   const cityOptions = useMemo(() => cities.map((c) => ({ value: c, label: c })), [cities]);
@@ -67,10 +78,19 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
   const [paraError, setParaError] = useState<string | null>(null);
   const [filtersFilled, setFiltersFilled] = useState(false);
   const searchRequest = useRef(0);
+  const [filterVersion, setFilterVersion] = useState(0);
+  const paragraphValue = description ?? paragraph;
+
+  function changeParagraph(value: string) {
+    searchRequest.current += 1;
+    setParagraph(value);
+    onDescriptionChange?.(value);
+  }
 
   function clearSearch() {
     searchRequest.current += 1;
-    setParagraph("");
+    changeParagraph("");
+    onSearchApplied?.("");
     setParaError(null);
     setFiltersFilled(false);
   }
@@ -81,7 +101,7 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
     setFiltersFilled(false);
     startTransition(async () => {
       try {
-        const result = await searchPropertiesByParagraph(paragraph);
+        const result = await searchPropertiesByParagraph(paragraphValue, Boolean(onFiltersChange));
         if (request !== searchRequest.current) return;
         if (!result.ok) {
           setParaError(result.error);
@@ -95,7 +115,13 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
           if (value) params.set(key, value);
         }
         setShowAdvanced(null);
-        router.replace(`/app/properties?${params}`, { scroll: false });
+        if (onFiltersChange) {
+          onFiltersChange(searchFiltersFromParams(Object.fromEntries(params)));
+          onSearchApplied?.(paragraphValue);
+          setFilterVersion((v) => v + 1);
+        } else {
+          router.replace(`/app/properties?${params}`, { scroll: false });
+        }
         setFiltersFilled(true);
       } catch {
         if (request !== searchRequest.current) return;
@@ -111,18 +137,19 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
           <h2 className="font-display text-base font-semibold">
             Quick Search
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {quickSearchActions ? <fieldset disabled={pending} className="contents">{quickSearchActions}</fieldset> : null}
             <button
               type="button"
               onClick={runParagraphSearch}
-              disabled={pending || !paragraph.trim()}
+              disabled={pending || !paragraphValue.trim()}
               className="rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-deep)] disabled:opacity-60"
             >
               {pending ? "Searching…" : "Search Properties"}
             </button>
             <button
               type="button"
-              onClick={() => clearFilterGroup("property-filters", "basic")}
+              onClick={() => clearFilterGroup(formId, compact ? undefined : "basic")}
               className="rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-deep)]"
             >
               Clear Filters
@@ -130,8 +157,8 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
           </div>
         </div>
         <textarea
-          value={paragraph}
-          onChange={(e) => setParagraph(e.target.value)}
+          value={paragraphValue}
+          onChange={(e) => changeParagraph(e.target.value)}
           rows={3}
           placeholder="Describe what you need, or paste C7 refs one per line (C7-7983, C7-7990, …)."
           disabled={pending}
@@ -145,16 +172,19 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
             Showing {filters.refs.split(",").filter(Boolean).length} reference number(s). Use Export
             Excel for the dump.
           </p>
-        ) : filtersFilled ? (
+        ) : filtersFilled && !compact ? (
           <p className="mt-2 text-xs text-[var(--muted)]">
             Filters filled from your description. Refine them below to update the results.
           </p>
         ) : null}
       </section>
 
+      <div id={`${formId}-fields`} hidden={compact}>
       <LiveFilterForm
-        id="property-filters"
+        key={filterVersion}
+        id={formId}
         action="/app/properties"
+        onApply={onFiltersChange ? (params) => onFiltersChange(searchFiltersFromParams(Object.fromEntries(params))) : undefined}
         onClear={(group) => {
           if (group !== "advanced") clearSearch();
         }}
@@ -315,7 +345,7 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
           {showAdvanced ? (
             <button
               type="button"
-              onClick={() => clearFilterGroup("property-filters", "advanced")}
+              onClick={() => clearFilterGroup(formId, "advanced")}
               className="rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-deep)]"
             >
               Clear Advance Filters
@@ -467,6 +497,7 @@ export function PropertySearchForm({ options, filters, complexes, creators = [] 
           </div>
         </div>
       </LiveFilterForm>
+      </div>
     </div>
   );
 }

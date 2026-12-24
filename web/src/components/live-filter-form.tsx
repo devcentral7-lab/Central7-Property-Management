@@ -17,9 +17,24 @@ export function clearedHere(event: Event, el: Element | null): boolean {
   return !group || groupOf(el) === group;
 }
 
-/** Clears only the fields inside `data-filter-group={group}` of the LiveFilterForm with this id. */
-export function clearFilterGroup(formId: string, group: string) {
+/** Clear one filter group, or every field when the group is omitted. */
+export function clearFilterGroup(formId: string, group?: string) {
   document.getElementById(formId)?.dispatchEvent(new CustomEvent(CLEAR_GROUP_EVENT, { detail: { group } }));
+}
+
+/** Read the current controls, including edits still waiting for the typing debounce. */
+export function filterFormParams(form: HTMLFormElement): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of new FormData(form)) {
+    const input = form.elements.namedItem(key);
+    if (typeof value === "string" && (value.trim() || (input instanceof HTMLSelectElement && input.dataset.defaultValue !== undefined))) {
+      const raw = input instanceof HTMLInputElement && input.dataset.moneyInput
+        ? value.replace(/,/g, "")
+        : value;
+      params.append(key, raw.trim());
+    }
+  }
+  return params;
 }
 
 type Props = {
@@ -31,6 +46,8 @@ type Props = {
   action?: string;
   /** Clear state outside the form, such as a paragraph search prompt. `group` is unset for a full clear. */
   onClear?: (group?: string) => void;
+  /** Embedded consumers can receive filters without navigating away. */
+  onApply?: (params: URLSearchParams) => void;
 };
 
 /**
@@ -39,7 +56,7 @@ type Props = {
  * `data-default-value` or their first option). Fields use `defaultValue`; when the URL changes from outside
  * the form (tabs, sidebar, back button) they re-sync to the server-rendered values.
  */
-export function LiveFilterForm({ children, className = "", id, action, onClear }: Props) {
+export function LiveFilterForm({ children, className = "", id, action, onClear, onApply }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -57,6 +74,7 @@ export function LiveFilterForm({ children, className = "", id, action, onClear }
   );
 
   useEffect(() => {
+    if (onApply) return;
     const qs = searchParams.toString();
     if (requested.current.has(qs)) return;
     requested.current.clear();
@@ -73,21 +91,16 @@ export function LiveFilterForm({ children, className = "", id, action, onClear }
       el.value = value ?? el.dataset.defaultValue ?? "";
       if (el.selectedIndex < 0) el.selectedIndex = 0;
     }
-  }, [searchParams]);
+  }, [searchParams, onApply]);
 
   function apply() {
     if (timer.current) clearTimeout(timer.current);
     const form = formRef.current;
     if (!form) return;
-    const params = new URLSearchParams();
-    for (const [key, value] of new FormData(form)) {
-      const input = form.elements.namedItem(key);
-      if (typeof value === "string" && (value.trim() || (input instanceof HTMLSelectElement && input.dataset.defaultValue !== undefined))) {
-        const raw = input instanceof HTMLInputElement && input.dataset.moneyInput
-          ? value.replace(/,/g, "")
-          : value;
-        params.append(key, raw.trim());
-      }
+    const params = filterFormParams(form);
+    if (onApply) {
+      onApply(params);
+      return;
     }
     const qs = params.toString();
     const path = action ?? pathname;

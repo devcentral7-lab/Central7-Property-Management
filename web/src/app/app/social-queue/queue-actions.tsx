@@ -3,11 +3,13 @@
 import { useOptimistic, useState, useTransition, type ReactNode } from "react";
 import {
   approveSocialQueueItem,
+  declineApprovedSocialQueueItem,
   declineSocialQueueItem,
   publishSocialQueueItem,
   revertSocialQueueItem,
   setSocialQueuePlatform,
 } from "@/app/app/social-queue/actions";
+import { PopupDialog } from "@/components/popup-dialog";
 
 export type PlatformDates = Record<string, { at?: string; by?: string | null }>;
 
@@ -48,14 +50,18 @@ function TickCircle({ checked, size = "h-5 w-5" }: { checked: boolean; size?: st
 
 export function QueueItemCard({
   id,
+  refNo,
   done,
+  canDecline = false,
   platforms,
   dates,
   meta,
   children,
 }: {
   id: string;
+  refNo: string;
   done: boolean;
+  canDecline?: boolean;
   platforms: string[];
   dates: PlatformDates;
   /** Small print shown opposite the platforms, e.g. who approved it and when. */
@@ -110,7 +116,7 @@ export function QueueItemCard({
 
   return (
     <div className="p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">{children}</div>
         {done ? (
           <div className="flex shrink-0 items-center gap-2">
@@ -128,15 +134,18 @@ export function QueueItemCard({
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            disabled={busy || !canFinish}
-            onClick={() => finish("done")}
-            title={canFinish ? "Mark as done" : `Tick ${missing.join(", ")} first`}
-            className="shrink-0 rounded-full bg-[var(--brand)] px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-[var(--brand-deep)] disabled:cursor-not-allowed disabled:bg-[var(--bg-accent)] disabled:text-[var(--muted)]"
-          >
-            {busy && canFinish ? "Saving…" : "Mark done"}
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {canDecline ? <DeclineQueueItemButton id={id} refNo={refNo} disabled={busy || Object.keys(optimisticDates).length > 0} /> : null}
+            <button
+              type="button"
+              disabled={busy || !canFinish}
+              onClick={() => finish("done")}
+              title={canFinish ? "Mark as done" : `Tick ${missing.join(", ")} first`}
+              className="shrink-0 rounded-full bg-[var(--brand)] px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-[var(--brand-deep)] disabled:cursor-not-allowed disabled:bg-[var(--bg-accent)] disabled:text-[var(--muted)]"
+            >
+              {busy && canFinish ? "Saving…" : "Mark done"}
+            </button>
+          </div>
         )}
       </div>
 
@@ -192,6 +201,62 @@ export function QueueItemCard({
         <p className="mt-2 text-xs font-medium text-[var(--danger)]">{error}</p>
       ) : null}
     </div>
+  );
+}
+
+function DeclineQueueItemButton({ id, refNo, disabled }: { id: string; refNo: string; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function decline() {
+    const data = new FormData();
+    data.set("id", id);
+    data.set("reason", reason);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await declineApprovedSocialQueueItem(data);
+        if (!result.ok) setError(result.error);
+        else setOpen(false);
+      } catch {
+        setError("Could not decline this request. Please try again.");
+      }
+    });
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled || pending}
+        title={disabled ? "Only requests without posted platforms can be declined" : undefined}
+        onClick={() => { setReason(""); setError(null); setOpen(true); }}
+        className="rounded-full border border-[var(--line)] px-3.5 py-1.5 text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--bg-accent)] disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        Decline
+      </button>
+      <PopupDialog open={open} onClose={() => setOpen(false)} title="Decline Social Media Request" subtitle={refNo} busy={pending}>
+        <p className="text-sm text-[var(--muted)]">Remove this request from the social media queue? The property will remain unchanged.</p>
+        <label className="mt-4 block text-sm font-medium">
+          Reason (optional)
+          <textarea
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            rows={3}
+            maxLength={500}
+            disabled={pending}
+            className="mt-2 w-full rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-sm"
+          />
+        </label>
+        {error ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" disabled={pending} onClick={() => setOpen(false)} className="rounded-full border border-[var(--line)] px-4 py-2 text-sm font-semibold disabled:opacity-50">Cancel</button>
+          <button type="button" disabled={pending} onClick={decline} className="rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-deep)] disabled:opacity-50">{pending ? "Declining…" : "Confirm Decline"}</button>
+        </div>
+      </PopupDialog>
+    </>
   );
 }
 

@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export type PropertyActivityEvent = {
   id: string;
+  history_kind: "normal" | "crm";
   action: string;
   actor_name: string | null;
   /** Admin who completed a Data Change or approved a queue request. */
@@ -156,7 +157,11 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
   const supabase = await createClient();
   const admin = createAdminClient();
 
-  const [{ data: events }, { data: audits }] = await Promise.all([
+  const auditQuery = () => admin.from("audit_log")
+    .select("id, occurred_at, category, action, actor_name, summary, details")
+    .in("category", ["queue", "property"])
+    .eq("subject_label", refNo);
+  const [{ data: events }, { data: normalAudits }, { data: crmAudits }] = await Promise.all([
     supabase
       .from("property_status_events")
       .select("id, occurred_at, actor_name, action, comment, requested_platforms, resolved_by")
@@ -164,11 +169,14 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
       .is("archived_at", null)
       .order("occurred_at", { ascending: false })
       .limit(TIMELINE_LIMIT),
-    admin
-      .from("audit_log")
-      .select("id, occurred_at, category, action, actor_name, summary, details")
-      .in("category", ["queue", "property"])
-      .eq("subject_label", refNo)
+    auditQuery()
+      .not("action", "ilike", "crm\\_%")
+      .not("action", "like", "status:%")
+      .neq("action", "data_change_done")
+      .order("occurred_at", { ascending: false })
+      .limit(TIMELINE_LIMIT),
+    auditQuery()
+      .ilike("action", "crm\\_%")
       .order("occurred_at", { ascending: false })
       .limit(TIMELINE_LIMIT),
   ]);
@@ -178,6 +186,7 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
     const handledBy = isDataChange ? (e.resolved_by as string | null) : null;
     return {
       id: `status-${e.id}`,
+      history_kind: "normal",
       action: statusActivityLabel(String(e.action)),
       actor_name: e.actor_name,
       handled_by: handledBy,
@@ -192,7 +201,7 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
   });
 
   const auditRows: PropertyActivityEvent[] = [];
-  for (const a of audits ?? []) {
+  for (const a of [...(normalAudits ?? []), ...(crmAudits ?? [])]) {
     // Already covered by property_status_events (+ Done by on Data Change).
     if (a.category === "property" && String(a.action).startsWith("status:")) continue;
     if (a.action === "data_change_done") continue;
@@ -200,6 +209,7 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
     const label = auditActionLabel(String(a.action), a.summary, a.details);
     auditRows.push({
       id: `audit-${a.id}`,
+      history_kind: String(a.action).toLowerCase().startsWith("crm_") ? "crm" : "normal",
       action: label,
       actor_name: a.actor_name,
       handled_by: null,
@@ -211,6 +221,7 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
     });
   }
 
+  const counts = { normal: 0, crm: 0 };
   return [...statusRows, ...auditRows]
     .sort((a, b) => {
       const time =
@@ -218,5 +229,6 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
       if (time !== 0) return time;
       return timelineTieBreak(b.action) - timelineTieBreak(a.action);
     })
-    .slice(0, TIMELINE_LIMIT);
+    // A busy CRM timeline must not push normal property history out of its tab.
+    .filter((event) => counts[event.history_kind]++ < TIMELINE_LIMIT);
 }

@@ -28,6 +28,19 @@ export async function resolveDataChange(
   return toResult(() => resolve(id, chosenPlatforms));
 }
 
+export async function startDataChangeTask(id: string): Promise<ActionResult> {
+  return toResult(async () => {
+    const profile = await requireProfile();
+    if (profile.role !== "Admin") throw new Error("Only Admin can start change request tasks");
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("start_change_request_task", { p_event_id: id });
+    if (error) throw error;
+    revalidatePath("/app/admin-approvals");
+    revalidatePath("/app/my-requests");
+    revalidatePath("/app");
+  });
+}
+
 async function resolve(id: string, chosenPlatforms?: string[]): Promise<ResolveDataChangeResult> {
   const profile = await requireProfile();
   if (profile.role !== "Admin") {
@@ -48,7 +61,7 @@ async function resolve(id: string, chosenPlatforms?: string[]): Promise<ResolveD
   const [{ data: existing, error: queueReadErr }, { data: latestStatus }] = await Promise.all([
     supabase
       .from("social_media_queue")
-      .select("approved_action, approved_at, completed_at, requested_platforms, platform_dates, comment")
+      .select("approved_action, approved_at, completed_at, requested_platforms, platform_dates, comment, source_request_id")
       .eq("ref_no", request.ref_no)
       .maybeSingle(),
     supabase
@@ -141,6 +154,7 @@ async function resolve(id: string, chosenPlatforms?: string[]): Promise<ResolveD
         property_id: request.property_id,
         ref_no: request.ref_no,
         approved_action: approvedPending ?? "Data Change",
+        source_request_id: approvedPending ? existing?.source_request_id : request.id,
         approved_by: profile.display_name,
         approved_at: now,
         requested_platforms: platforms,
@@ -185,6 +199,7 @@ async function resolve(id: string, chosenPlatforms?: string[]): Promise<ResolveD
   revalidatePath("/app/activity");
   revalidatePath("/app/social-queue");
   revalidatePath("/app");
+  revalidatePath("/app/my-requests");
   revalidatePath(`/app/properties/${request.ref_no}`);
 
   return { queued, message };

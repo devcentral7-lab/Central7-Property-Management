@@ -201,7 +201,9 @@ export default async function SocialQueuePage({
             >
               <QueueItemCard
                 id={row.id}
+                refNo={row.ref_no}
                 done={Boolean(row.completed_at)}
+                canDecline={profile.role === "Admin"}
                 platforms={platforms}
                 dates={dates}
                 meta={
