@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { PopupDialog } from "@/components/popup-dialog";
 import type { PropertyActivityEvent } from "@/lib/property-activity";
+import { getPropertyHistory } from "./history-actions";
 
 export type ActivityEvent = Pick<
   PropertyActivityEvent,
@@ -24,10 +25,27 @@ function formatWhen(value: string | null) {
   return Number.isNaN(d.getTime()) ? null : WHEN.format(d);
 }
 
-export function ActivityButton({ refNo, events }: { refNo: string; events: ActivityEvent[] }) {
+export function ActivityButton({ refNo, events: initialEvents }: { refNo: string; events?: ActivityEvent[] }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"normal" | "crm">("normal");
   const id = useId();
+  const [loaded, setLoaded] = useState<{ refNo: string; events: ActivityEvent[] } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const events = initialEvents ?? (loaded?.refNo === refNo ? loaded.events : []);
+  async function showHistory() {
+    setTab("normal");
+    setOpen(true);
+    if (initialEvents || loaded?.refNo === refNo || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await getPropertyHistory(refNo);
+      if (!result.ok) setError(result.error);
+      else setLoaded({ refNo, events: result.data });
+    } catch { setError("Could not load history. Please try again."); }
+    finally { setLoading(false); }
+  }
   const groups = {
     normal: events.filter((event) => event.history_kind !== "crm"),
     crm: events.filter((event) => event.history_kind === "crm"),
@@ -39,7 +57,7 @@ export function ActivityButton({ refNo, events }: { refNo: string; events: Activ
     <>
       <button
         type="button"
-        onClick={() => { setTab("normal"); setOpen(true); }}
+        onClick={showHistory}
         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] px-4 py-2 text-sm font-semibold hover:bg-[var(--bg-accent)]"
       >
         <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
@@ -83,7 +101,7 @@ export function ActivityButton({ refNo, events }: { refNo: string; events: Activ
           ))}
         </div>
         <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}-tab`} tabIndex={0} className="pt-4 focus:outline-none">
-        {visible.length ? (
+        {loading ? <p role="status" className="py-6 text-center text-sm text-[var(--muted)]">Loading history…</p> : error ? <div className="py-4"><p role="alert" className="text-sm text-[var(--danger)]">{error}</p><button type="button" onClick={showHistory} className="mt-3 text-sm font-semibold text-[var(--brand)]">Retry</button></div> : visible.length ? (
           <ol className="relative space-y-4 border-l border-[var(--line)] pl-5">
             {visible.map((e, i) => {
               const when = formatWhen(e.occurred_at);

@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { LOOKUP_CACHE_TAG } from "@/lib/lookup-cache";
 import { requireProfile } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { toResult, type ActionResult } from "@/lib/action-result";
@@ -88,6 +89,7 @@ async function writeFormList(
     p_items: payload,
   });
   if (error) throw error;
+  updateTag(LOOKUP_CACHE_TAG);
 
   await logAudit({
     category: "settings",

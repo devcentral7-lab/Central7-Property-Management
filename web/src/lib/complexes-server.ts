@@ -1,12 +1,13 @@
 import type { NamedOption } from "@/lib/listing-match";
-import { createClient } from "@/lib/supabase/server";
+import { requireProfile } from "@/lib/auth";
+import { loadLookupSnapshot } from "@/lib/lookup-cache";
 
 export async function loadComplexOptions(): Promise<NamedOption[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.from("apartment_complexes").select("id, name, location").order("name");
-  if (error) {
-    console.error("loadComplexOptions", error.message);
+  await requireProfile();
+  try {
+    return (await loadLookupSnapshot()).complexes as NamedOption[];
+  } catch {
+    console.error("loadComplexOptions: shared lookup unavailable");
     return [];
   }
-  return (data ?? []) as NamedOption[];
 }

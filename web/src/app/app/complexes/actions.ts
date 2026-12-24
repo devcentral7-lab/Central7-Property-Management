@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { LOOKUP_CACHE_TAG } from "@/lib/lookup-cache";
 import { requireProfile } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -294,6 +295,7 @@ export async function createComplex(formData: FormData): Promise<Result> {
       .single();
     if (error) return { ok: false, error: friendlyError(error.message) };
 
+    updateTag(LOOKUP_CACHE_TAG);
     revalidatePath("/app/complexes");
     await logAudit({
       category: "settings",
@@ -321,6 +323,7 @@ export async function updateComplex(formData: FormData): Promise<Result> {
     const { error } = await admin.from("apartment_complexes").update(fields).eq("id", id);
     if (error) return { ok: false, error: friendlyError(error.message) };
 
+    updateTag(LOOKUP_CACHE_TAG);
     revalidatePath("/app/complexes");
     await logAudit({
       category: "settings",
@@ -375,6 +378,7 @@ export async function deleteComplex(complexId: string, moveToId: string | null):
     const { error } = await admin.from("apartment_complexes").delete().eq("id", complexId);
     if (error) return { ok: false, error: error.message };
 
+    updateTag(LOOKUP_CACHE_TAG);
     revalidatePath("/app/complexes");
     await logAudit({
       category: "settings",

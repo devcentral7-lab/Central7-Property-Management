@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { loadFormOptions } from "@/lib/form-options";
-import { createClient } from "@/lib/supabase/server";
+import { loadLookupSnapshot } from "@/lib/lookup-cache";
 import { CRM_TABS, CRM_STEPS, crmDay, validCrmDay, type CrmStep, type CrmTab } from "@/lib/crm";
 import { pageFromParam } from "@/components/pager";
 import { getCrmCalendar, getCrmDetail, listCrmCases, listCrmClients, listCrmCalls } from "./actions";
@@ -25,20 +25,17 @@ export default async function CrmPage({ searchParams }: {
   const date = validCrmDay(one(sp.date)) ? one(sp.date) : today;
   const view = one(sp.view) === "calendar" || (!sp.tab && one(sp.view) !== "list") ? "calendar" : "list";
   const initialStep = CRM_STEPS.includes(one(sp.step) as CrmStep) ? one(sp.step) as CrmStep : undefined;
-  const supabase = await createClient();
   const result = await (async () => {
-    const [list, clients, calls, detail, options, complexes, creators, calendar] = await Promise.all([
+    const [list, clients, calls, detail, options, lookups, calendar] = await Promise.all([
       view === "list" && !["all", "calls"].includes(tab) ? listCrmCases(tab, q, page, owner) : Promise.resolve({ rows: [], total: 0 }),
       view === "list" && tab === "all" ? listCrmClients(q, page) : Promise.resolve({ rows: [], total: 0 }),
       view === "list" && tab === "calls" ? listCrmCalls(q, page, owner) : Promise.resolve({ rows: [], total: 0 }),
       selected ? getCrmDetail(selected) : Promise.resolve(null),
       loadFormOptions(),
-      supabase.from("apartment_complexes").select("id, name").order("name"),
-      supabase.rpc("property_creator_names"),
+      loadLookupSnapshot(),
       view === "calendar" ? getCrmCalendar(date) : Promise.resolve({ ok: true as const, data: { events: [], truncated: false } }),
     ]);
-    if (complexes.error) throw complexes.error;
-    return { list, clients, calls, detail, options, complexes: complexes.data ?? [], creators: (creators.data ?? []) as string[], calendar };
+    return { list, clients, calls, detail, options, complexes: lookups.complexes, creators: lookups.creators, calendar };
   })().then((data) => ({ data, error: null }), (error: unknown) => ({ data: null, error: error instanceof Error ? error.message : "Could not load CRM. Please try again." }));
   if (!result.data) {
     return <div className="space-y-4">

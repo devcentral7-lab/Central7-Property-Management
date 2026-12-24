@@ -15,8 +15,10 @@ await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js')
   stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {ActivityButton} from '@/app/app/properties/activity-button';
     const params=new URLSearchParams(location.search);const base={actor_name:'Admin',handled_by:null,handled_label:null,awaiting_admin:false,occurred_at:'2026-12-24T04:00:00Z'};
     const events=[{...base,id:'normal',history_kind:'normal',action:'Listing created',comment:'CRM mentioned in a normal note'},{...base,id:'request',history_kind:'normal',action:'Data Change',handled_by:'Admin',handled_label:'Done by',actor_name:'Owner',comment:'Address corrected'},{...base,id:'appointment',history_kind:'crm',action:'Appointment completed',comment:'24 Dec viewing completed'}];
-    createRoot(document.getElementById('root')).render(<ActivityButton refNo="C7-100" events={params.has('empty')?[]:params.has('normal-only')?events.filter(event=>event.history_kind==='normal'):events}/>);`,resolveDir:path.join(root,'web'),loader:'tsx'},
+    window.fixture=events;window.historyCalls=0;window.historyFailure=params.has('failure');createRoot(document.getElementById('root')).render(<ActivityButton refNo="C7-100" events={params.has('lazy')?undefined:params.has('empty')?[]:params.has('normal-only')?events.filter(event=>event.history_kind==='normal'):events}/>);`,resolveDir:path.join(root,'web'),loader:'tsx'},
   plugins:[{name:'workspace-source',setup(builder){
+    builder.onResolve({filter:/^\.\/history-actions$/},()=>({path:'history-action',namespace:'mock'}));
+    builder.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:"export async function getPropertyHistory(){window.historyCalls=(window.historyCalls??0)+1;return window.historyFailure?{ok:false,error:'Synthetic history failure'}:{ok:true,data:window.fixture};}"}));
     builder.onResolve({filter:/^react(?:-dom)?(?:\/.*)?$/},args=>({path:webRequire.resolve(args.path),namespace:'source'}));
     builder.onResolve({filter:/^@\//},args=>{const source=path.join(root,'web/src',args.path.slice(2));return {path:source+(existsSync(source+'.tsx')?'.tsx':'.ts'),namespace:'source'};});
     builder.onResolve({filter:/.*/},args=>({path:path.isAbsolute(args.path)?args.path:createRequire(path.join(args.resolveDir,'test.cjs')).resolve(args.path),namespace:'source'}));
@@ -46,4 +48,10 @@ try{
   await page.setViewportSize({width:390,height:844});await page.goto(base);await page.getByRole('button',{name:/^History/}).click();await crm.click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:path.join(out,'history-crm-mobile.png'),fullPage:true});
   assert.deepEqual(errors,[]);console.log('Property history browser passed: separate timelines, keyboard tabs, reset, empty states and mobile layout.');
+  await page.goto(base+'?lazy=1');await page.getByRole('button',{name:/^History/}).waitFor();assert.equal(await page.evaluate(()=>window.historyCalls),0,'Opening the property does not fetch history');
+  await page.getByRole('button',{name:/^History/}).click();await popup.getByText('Listing created',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.historyCalls),1);
+  await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await page.getByRole('button',{name:/^History/}).click();assert.equal(await page.evaluate(()=>window.historyCalls),1,'Reopening the same popup reuses its loaded timeline');
+  await page.goto(base+'?lazy=1&failure=1');await page.getByRole('button',{name:/^History/}).click();await popup.getByRole('alert').waitFor();
+  await page.evaluate(()=>window.historyFailure=false);await popup.getByRole('button',{name:'Retry',exact:true}).click();await popup.getByText('Listing created',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.historyCalls),2);
+  assert.deepEqual(errors,[]);console.log('Lazy history passed: no eager requests, reuse on reopen and error retry.');
 }finally{await browser.close();server.close();}

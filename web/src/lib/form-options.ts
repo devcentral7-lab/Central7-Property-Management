@@ -12,7 +12,7 @@ import {
   STATUS_CHANGE_OPTIONS,
   STATUS_LIST,
 } from "@/lib/constants";
-import { createClient } from "@/lib/supabase/server";
+import { loadLookupSnapshot } from "@/lib/lookup-cache";
 
 export type { AmenityCategory, AmenityOption } from "@/lib/amenity-category";
 
@@ -147,18 +147,12 @@ function fromRows(
 }
 
 export async function loadFormOptions(): Promise<FormOptions> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("app_settings")
-    .select("key, value")
-    .in("key", [...FORM_LIST_KEYS]);
-
-  if (error) {
-    console.error("loadFormOptions", error.message);
+  try {
+    return fromRows((await loadLookupSnapshot()).form_lists);
+  } catch {
+    console.error("loadFormOptions: shared lookup unavailable");
     return FALLBACK;
   }
-
-  return fromRows(data);
 }
 
 export function optionsForKey(

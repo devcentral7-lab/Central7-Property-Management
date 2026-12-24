@@ -162,20 +162,11 @@ export async function loadSocialManagerDashboard(
   const now = new Date();
   const currentYear = colomboYear(now);
 
-  const { data: firstDone } = await supabase
-    .from("social_media_queue")
-    .select("completed_at")
-    .not("completed_at", "is", null)
-    .order("completed_at")
-    .limit(1)
-    .maybeSingle();
-  const { data: firstApproved } = await supabase
-    .from("social_media_queue")
-    .select("approved_at")
-    .not("approved_at", "is", null)
-    .order("approved_at")
-    .limit(1)
-    .maybeSingle();
+  const { data: rawSummary, error: summaryError } = await supabase.rpc("social_dashboard_queue_summary");
+  if (summaryError) throw summaryError;
+  const summary = rawSummary as { first_done: string | null; first_approved: string | null; pendingPublish: number; pendingRepublish: number; pendingOther: number; doneTotal: number };
+  const firstDone = { completed_at: summary.first_done };
+  const firstApproved = { approved_at: summary.first_approved };
 
   const stamps = [firstDone?.completed_at, firstApproved?.approved_at]
     .filter(Boolean)
@@ -183,38 +174,15 @@ export async function loadSocialManagerDashboard(
   const first = stamps.length ? new Date(Math.min(...stamps.map((d) => d.getTime()))) : now;
   const { from, to } = periodBounds(range, now, first);
 
-  const [detailsRes, pendingRes, doneRes] = await Promise.all([
-    supabase.rpc("social_media_dashboard_details", {
-      p_from: from.toISOString(),
-      p_to: to.toISOString(),
-    }),
-    supabase
-      .from("social_media_queue")
-      .select("approved_action")
-      .not("approved_at", "is", null)
-      .is("completed_at", null),
-    supabase
-      .from("social_media_queue")
-      .select("id", { count: "exact", head: true })
-      .not("approved_at", "is", null)
-      .not("completed_at", "is", null),
-  ]);
+  const detailsRes = await supabase.rpc("social_media_dashboard_details", {
+    p_from: from.toISOString(), p_to: to.toISOString(),
+  });
   if (detailsRes.error) throw detailsRes.error;
-  if (pendingRes.error) throw pendingRes.error;
-  if (doneRes.error) throw doneRes.error;
 
   const built = buildSocialRows((detailsRes.data ?? {}) as Parameters<typeof buildSocialRows>[0]);
   const charts = chartsFromDaily(built.socialDaily, built.socialUnit);
 
-  let pendingPublish = 0;
-  let pendingRepublish = 0;
-  let pendingOther = 0;
-  for (const row of pendingRes.data ?? []) {
-    const action = String(row.approved_action ?? "");
-    if (action === "Publish" || action === "New Ad Published") pendingPublish += 1;
-    else if (action === "Republish") pendingRepublish += 1;
-    else pendingOther += 1;
-  }
+  const { pendingPublish, pendingRepublish, pendingOther } = summary;
 
   return {
     rangeLabel: periodLabel(range, now),
@@ -228,7 +196,7 @@ export async function loadSocialManagerDashboard(
       pendingPublish,
       pendingRepublish,
       pendingOther,
-      doneTotal: doneRes.count ?? 0,
+      doneTotal: Number(summary.doneTotal),
     },
   };
 }

@@ -12,11 +12,11 @@ await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,plat
   stdin:{contents:"export {updatePropertyStatus} from './src/app/app/actions';export {startDataChangeTask,resolveDataChange} from './src/app/app/activity/actions';export {loadMyRequestTasks} from './src/lib/request-tasks';",resolveDir:path.join(root,'web')},
   plugins:[{name:'synthetic-services',setup(builder){
     builder.onResolve({filter:/^sharp$/},()=>({path:webRequire.resolve('sharp'),external:true}));
-    builder.onResolve({filter:/^(next\/(navigation|cache)|@\/lib\/(auth|audit|form-options|supabase\/(server|admin)|drive\/photos))$/},({path})=>({path,namespace:'mock'}));
+    builder.onResolve({filter:/^(next\/(navigation|cache)|@\/lib\/(auth|audit|lookup-cache|form-options|supabase\/(server|admin)|drive\/photos))$/},({path})=>({path,namespace:'mock'}));
     builder.onLoad({filter:/.*/,namespace:'mock'},({path:source})=>({contents:
       source==='next/navigation'?"export function unstable_rethrow(){};export function redirect(){throw Error('Redirect');}":
-      source==='next/cache'?'export const revalidatePath=(path)=>globalThis.taskState.paths.push(path);':
-      source.endsWith('/auth')?'export const requireProfile=async()=>globalThis.taskState.profile;':
+      source==='next/cache'?'export const revalidatePath=(path)=>globalThis.taskState.paths.push(path);export function updateTag(){}':
+      source.endsWith('/lookup-cache')?'export const LOOKUP_CACHE_TAG="test-lookups";export async function loadLookupSnapshot(){return {curated_cities:[],used_cities:[],form_lists:[],complexes:[],creators:[]};}':source.endsWith('/auth')?'export const requireProfile=async()=>globalThis.taskState.profile;':
       source.endsWith('/audit')?'export async function logAudit(){}':
       source.endsWith('/form-options')?"export const loadFormOptions=async()=>({statusChangeOptions:['Data Change','Republish','Drop','Lost','Closed'],statuses:['Active','Drop','Lost','Closed'],platforms:['Facebook','Instagram']});":
       source.endsWith('/photos')?'export const isDriveConfigured=()=>true;export async function getOrCreatePropertyFolder(){}':

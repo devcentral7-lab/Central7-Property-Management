@@ -232,6 +232,7 @@ function NavPanel({
             <Link
               key={`${item.href}-${item.label}`}
               href={item.href}
+              prefetch={false}
               title={collapsed ? item.label : undefined}
               aria-label={collapsed ? item.label : undefined}
               className={`flex items-center gap-3 rounded-lg py-2.5 text-sm font-medium whitespace-nowrap transition ${

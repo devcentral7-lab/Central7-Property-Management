@@ -2,7 +2,8 @@
 
 import { requireProfile } from "@/lib/auth";
 import { loadFormOptions, type FormOptions } from "@/lib/form-options";
-import { loadPropertyActivity, type PropertyActivityEvent } from "@/lib/property-activity";
+import type { PropertyActivityEvent } from "@/lib/property-activity";
+import { loadComplexOptions } from "@/lib/complexes-server";
 import { buildPropertyDetails, type PropertyDetailsModel } from "@/lib/property-details";
 import {
   isSocialOnlyViewer,
@@ -28,6 +29,7 @@ export type PropertyModalData = {
   details: PropertyDetailsModel;
   events: PropertyModalEvent[];
   canEdit: boolean;
+  editReady: boolean;
   canChangeStatus: boolean;
   canManagePhotos: boolean;
   canManageDocuments: boolean;
@@ -49,6 +51,7 @@ export type PropertyModalResult =
 
 export async function getPropertyModalData(
   refNoRaw: string,
+  includeEdit = false,
 ): Promise<PropertyModalResult> {
   try {
     const profile = await requireProfile();
@@ -76,9 +79,9 @@ export async function getPropertyModalData(
     const isAdmin = profile.role === "Admin";
     const canEdit = isAdmin;
 
-    const [events, { data: complex }, options, social] =
+    const [{ data: lastEvent }, { data: complex }, options, social, complexes] =
       await Promise.all([
-        socialOnly ? Promise.resolve([]) : loadPropertyActivity(refNo),
+        socialOnly ? Promise.resolve({ data: null }) : supabase.from("property_status_events").select("requested_platforms").eq("ref_no", refNo).neq("requested_platforms", "{}").is("archived_at", null).order("occurred_at", { ascending: false }).limit(1).maybeSingle(),
         property.apartment_complex_id
           ? supabase
               .from("apartment_complexes")
@@ -88,11 +91,8 @@ export async function getPropertyModalData(
           : Promise.resolve({ data: null as { name: string; amenities: string[] | null } | null }),
         loadFormOptions(),
         loadSocialMediaStatus(refNo),
+        includeEdit && isAdmin ? loadComplexOptions() : Promise.resolve([]),
       ]);
-
-    const { data: complexes } = socialOnly
-      ? { data: [] as ComplexOption[] }
-      : await supabase.from("apartment_complexes").select("id, name").order("name");
 
     const attrs = (property.type_attributes || {}) as Record<string, unknown>;
     const amenities = (property.amenities || []) as string[];
@@ -117,20 +117,21 @@ export async function getPropertyModalData(
         comments: property.comments,
         internalComments: socialOnly ? null : property.internal_comments,
         details,
-        events,
+        events: [],
         canEdit: canEdit && !socialOnly,
+        editReady: includeEdit && isAdmin && !socialOnly,
         canChangeStatus: !socialOnly && (isAdmin || isOwner),
         canManagePhotos: !socialOnly && (isAdmin || isOwner),
         canManageDocuments: !socialOnly && (isAdmin || property.created_by === profile.id),
         documentsConfigured: propertyDocumentsConfigured(),
         restrictedView: socialOnly,
         statusChangeOptions: options.statusChangeOptions,
-        lastPlatforms: events.find((e) => e.requested_platforms.length)?.requested_platforms ?? [],
+        lastPlatforms: (lastEvent?.requested_platforms ?? []) as string[],
         complexes: (complexes ?? []) as ComplexOption[],
         options,
         initialDoNotPublish: Boolean(property.do_not_publish),
         initialAmenities: knownAmenities,
-        initialValues: {
+        initialValues: includeEdit && isAdmin && !socialOnly ? {
           agent_ref_no: s(attrs.agent_ref_no),
           contact_type: socialOnly ? "" : s(property.contact_type),
           contact_name: socialOnly ? "" : s(property.contact_name),
@@ -170,7 +171,7 @@ export async function getPropertyModalData(
           amenities: customAmenities,
           comments: s(property.comments),
           internal_comments: s(property.internal_comments),
-        },
+        } : {},
       },
     };
   } catch (e) {

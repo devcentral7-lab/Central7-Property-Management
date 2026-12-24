@@ -3,6 +3,7 @@ import { PropertyForm } from "@/app/app/properties/new/property-form";
 import { requireProfile } from "@/lib/auth";
 import { loadFormOptions } from "@/lib/form-options";
 import { createClient } from "@/lib/supabase/server";
+import { loadComplexOptions } from "@/lib/complexes-server";
 
 function s(v: unknown): string {
   if (v == null) return "";
@@ -24,9 +25,9 @@ export async function PropertyEditContent({ refNoRaw }: { refNoRaw: string }) {
 
   if (profile.role !== "Admin") notFound();
 
-  const [{ data: complexes }, options, { data: lastPlatformEvent }, { data: queueRow }] =
+  const [complexes, options, { data: lastPlatformEvent }, { data: queueRow }] =
     await Promise.all([
-      supabase.from("apartment_complexes").select("id, name").order("name"),
+      loadComplexOptions(),
       loadFormOptions(),
       supabase
         .from("property_status_events")
