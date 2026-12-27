@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { PopupDialog } from "@/components/popup-dialog";
 import type { PropertyActivityEvent } from "@/lib/property-activity";
 import { getPropertyHistory } from "./history-actions";
+import { comparePropertyHistory } from "@/lib/property-history-order";
 
 export type ActivityEvent = Pick<
   PropertyActivityEvent,
@@ -47,8 +48,8 @@ export function ActivityButton({ refNo, events: initialEvents }: { refNo: string
     finally { setLoading(false); }
   }
   const groups = {
-    normal: events.filter((event) => event.history_kind !== "crm"),
-    crm: events.filter((event) => event.history_kind === "crm"),
+    normal: events.filter((event) => event.history_kind !== "crm").sort(comparePropertyHistory),
+    crm: events.filter((event) => event.history_kind === "crm").sort(comparePropertyHistory),
   };
   const tabs = [{ key: "normal", label: "Normal" }, { key: "crm", label: "CRM" }] as const;
   const visible = groups[tab];

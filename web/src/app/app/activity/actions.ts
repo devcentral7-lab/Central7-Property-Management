@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { toResult, type ActionResult } from "@/lib/action-result";
 import { loadFormOptions } from "@/lib/form-options";
 import { createClient } from "@/lib/supabase/server";
+import { DATA_CHANGE_EDIT_REQUIRED, hasPropertyEditAfterRequest } from "@/lib/data-change-readiness";
 
 /** Queue actions after which the listing is live on its platforms. */
 const LIVE_ACTIONS = ["Publish", "Republish", "New Ad Published", "Data Change"];
@@ -51,12 +52,16 @@ async function resolve(id: string, chosenPlatforms?: string[]): Promise<ResolveD
   const supabase = await createClient();
   const { data: request, error: findErr } = await supabase
     .from("property_status_events")
-    .select("id, property_id, ref_no, action, comment, actor_name, occurred_at, resolved_at")
+    .select("id, property_id, ref_no, action, comment, actor_name, occurred_at, resolved_at, property:properties(last_content_change_at)")
     .eq("id", id)
     .single();
   if (findErr || !request) throw findErr ?? new Error("Request not found");
   if (request.action !== "Data Change") throw new Error("Not a data change request");
   if (request.resolved_at) throw new Error("Already marked as done");
+  const property = Array.isArray(request.property) ? request.property[0] : request.property;
+  if (!hasPropertyEditAfterRequest(property?.last_content_change_at, request.occurred_at)) {
+    throw new Error(DATA_CHANGE_EDIT_REQUIRED);
+  }
 
   const [{ data: existing, error: queueReadErr }, { data: latestStatus }] = await Promise.all([
     supabase

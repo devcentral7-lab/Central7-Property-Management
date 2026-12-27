@@ -1,4 +1,4 @@
-/** Admin-only decline actions, including stale confirmations; no live services. */
+/** Queue permissions, stale confirmations and separate approval/completion identities. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -17,7 +17,7 @@ await build({ absWorkingDir: path.join(root, 'web'), outfile: bundle, bundle: tr
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path: source }) => ({ contents:
       source === 'next/cache' ? 'export const revalidatePath=(path)=>globalThis.testState.paths.push(path);' :
       source === 'next/navigation' ? 'export function unstable_rethrow(){}' :
-      source.endsWith('/auth') ? 'export const requireProfile=async()=>({role:globalThis.testState.role,display_name:"Test Admin"});export const canAccessSocialQueue=async()=>true;' :
+      source.endsWith('/auth') ? 'export const requireProfile=async()=>({role:globalThis.testState.role,display_name:globalThis.testState.name??"Test Admin"});export const canAccessSocialQueue=async()=>globalThis.testState.access!==false;' :
       source.endsWith('/audit') ? 'export const logAudit=async(event)=>globalThis.testState.audits.push(event);' :
       'export const createClient=async()=>{globalThis.testState.databaseCalls++;return globalThis.mockDatabase;};' }));
     builder.onResolve({ filter: /^(\.\/|@\/)/ }, args => ({ path: (args.path.startsWith('@/') ? path.join(root, 'web/src', args.path.slice(2)) : path.resolve(args.resolveDir, args.path)) + '.ts', namespace: 'source' }));
@@ -34,10 +34,18 @@ function reset(changes = {}) {
 globalThis.mockDatabase = { from(table) {
   assert.equal(table, 'social_media_queue', 'Decline never changes the property');
   const filters = [];
+  let update;
   const query = {
     select() { return query; },
     eq(key, value) { filters.push(row => row[key] === value); return query; },
     is(key, value) { filters.push(row => row[key] === value); return query; },
+    update(value) { update=value;return query; },
+    single() {return query.maybeSingle();},
+    then(resolve,reject) {return (async()=>{
+      const matches=state.row && !state.staleWrite && filters.every(filter=>filter(state.row));
+      if(!matches)return {data:[],error:null};
+      Object.assign(state.row,update);return {data:[{id:state.row.id}],error:null};
+    })().then(resolve,reject);},
     async maybeSingle() {
       if (state.queryError) return { data: null, error: { message: state.queryError } };
       const matches = state.row && filters.every(filter => filter(state.row));
@@ -100,4 +108,23 @@ for (const approved of [true, false]) {
 reset();
 assert.equal((await api.declineApprovedSocialQueueItem(form())).ok, true, 'Reason remains optional');
 assert.equal(state.rpcCalls[0].p_reason, null); checks++;
-console.log(`Social queue decline passed: ${checks} checks (admin authorization, pending/approved stages, posted/completed protection, stale requests, errors, transactional decline and refresh).`);
+reset({name:'Actual Approver',row:{...initial,approved_at:null}});
+assert.equal((await api.approveSocialQueueItem((()=>{const f=form();f.append('platforms','Facebook');return f;})())).ok,true);
+assert.equal(state.row.approved_by,'Actual Approver');checks++;
+reset({name:'Other Admin'});assert.equal((await api.approveSocialQueueItem(form())).ok,false);
+assert.equal(state.row.approved_at,initial.approved_at);assert.equal(state.audits.length,0);checks++;
+for(const name of ['Queue Operator','Actual Approver']){
+  reset({name,row:{...initial,approved_by:'Original Approver',platform_dates:{Facebook:{by:'Platform Ticker'}}}});
+  assert.equal((await api.publishSocialQueueItem(form())).ok,true);
+  assert.equal(state.row.completed_by,name);assert.equal(state.row.approved_by,'Original Approver');
+  assert.equal(state.audits.at(-1).actorName,name);checks++;
+  assert.equal((await api.revertSocialQueueItem(form())).ok,true);assert.equal(state.row.completed_by,null);
+  assert.equal(state.row.approved_by,'Original Approver');checks++;
+}
+reset({access:false});assert.equal((await api.publishSocialQueueItem(form())).ok,false);assert.equal(state.databaseCalls,0);checks++;
+reset({staleWrite:true,row:{...initial,platform_dates:{Facebook:{}}}});
+assert.equal((await api.publishSocialQueueItem(form())).ok,false);assert.equal(state.audits.length,0);assert.equal(state.row.completed_at,null);checks++;
+reset({staleWrite:true,row:{...initial,approved_at:null}});
+const approval=form();approval.append('platforms','Facebook');assert.equal((await api.approveSocialQueueItem(approval)).ok,false);
+assert.equal(state.row.approved_at,null);assert.equal(state.audits.length,0);checks++;
+console.log(`Social queue actions passed: ${checks} checks (decline authorization, separate approver/completer identities, reopening, stale approval/completion protection and refresh).`);

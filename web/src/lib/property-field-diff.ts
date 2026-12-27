@@ -44,6 +44,8 @@ const ATTR_LABELS: Record<string, string> = {
   agent_ref_no: "Partner ref",
   suitable_for: "Suitable for",
   built_up_area: "Built-up area",
+  common_bathrooms: "Common bathrooms",
+  attached_bathrooms: "Attached bathrooms",
 };
 
 /** Fields that are noisy or not human-readable in History. */

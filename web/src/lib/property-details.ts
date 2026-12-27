@@ -133,6 +133,8 @@ export function buildPropertyDetails(
     ["Opportunity", opportunity],
     ["Apartment complex", complexName],
     ["Apartment floor", p.apartment_floor, pick("apartment_floor", p.apartment_floor)],
+    ["Common bathrooms", attrs.common_bathrooms, propertyType === "Apartment" && has(attrs.common_bathrooms)],
+    ["Attached bathrooms", attrs.attached_bathrooms, propertyType === "Apartment" && has(attrs.attached_bathrooms)],
     ["View", p.view, pick("view", p.view)],
     ["Furnished", p.furnished],
     ["Purpose", p.purpose, allowed.has("purpose") && has(p.purpose)],

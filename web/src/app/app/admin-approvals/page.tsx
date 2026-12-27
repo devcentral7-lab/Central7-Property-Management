@@ -14,6 +14,7 @@ import { Pager, pageFromParam } from "@/components/pager";
 import { requireProfile } from "@/lib/auth";
 import { PAGE_SIZE } from "@/lib/constants";
 import { createClient } from "@/lib/supabase/server";
+import { hasPropertyEditAfterRequest } from "@/lib/data-change-readiness";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -43,6 +44,7 @@ type FeedRow = {
     resolution_note: string | null;
     queue_status: SocialQueueStatus | null;
     task_status?: string | null;
+    has_saved_edit: boolean;
   };
 };
 
@@ -51,6 +53,7 @@ type PropertyBits = {
   opportunity_type: string | null;
   city: string | null;
   created_by_name?: string | null;
+  last_content_change_at?: string | null;
 };
 type Embedded<T> = T | T[] | null;
 
@@ -199,6 +202,7 @@ function MobileReview({ e }: { e: FeedRow }) {
           note={e.data_change.resolution_note}
           queueStatus={e.data_change.queue_status}
           taskStatus={e.data_change.task_status}
+          hasSavedEdit={e.data_change.has_saved_edit}
         />
       </div>
     );
@@ -209,9 +213,7 @@ function MobileReview({ e }: { e: FeedRow }) {
 const TABS = [
   { id: "new_ads", label: "New ads", actions: ["Publish", "New Ad Published"] },
   { id: "republish", label: "Republish", actions: ["Republish"] },
-  { id: "drop", label: "Drop", actions: ["Drop"] },
   { id: "lost", label: "Lost", actions: ["Lost"] },
-  { id: "closed", label: "Closed", actions: ["Closed"] },
   { id: "data_change", label: "Data Change", actions: null },
   { id: "all", label: "All", actions: null },
 ] as const;
@@ -271,6 +273,7 @@ export default async function AdminApprovalsPage({
       )
       .is("approved_at", null)
       .is("completed_at", null)
+      .not("approved_action", "in", "(Drop,Closed)")
       .neq("requested_platforms", "{}");
     if (actions?.length === 1) query = query.eq("approved_action", actions[0]);
     else if (actions && actions.length > 1) query = query.in("approved_action", actions);
@@ -284,6 +287,7 @@ export default async function AdminApprovalsPage({
       .select("id", { count: "exact", head: true })
       .is("approved_at", null)
       .is("completed_at", null)
+      .not("approved_action", "in", "(Drop,Closed)")
       .neq("requested_platforms", "{}");
     if (actions?.length === 1) query = query.eq("approved_action", actions[0]);
     else if (actions && actions.length > 1) query = query.in("approved_action", actions);
@@ -294,7 +298,7 @@ export default async function AdminApprovalsPage({
     let query = supabase
       .from("property_status_events")
       .select(
-        "id, occurred_at, ref_no, actor_name, comment, resolved_at, resolved_by, resolution_note, property:properties(property_type, opportunity_type, city), task:change_request_tasks(status)",
+        "id, occurred_at, ref_no, actor_name, comment, resolved_at, resolved_by, resolution_note, property:properties(property_type, opportunity_type, city, last_content_change_at), task:change_request_tasks(status)",
         { count: "exact" },
       )
       .eq("action", "Data Change")
@@ -425,11 +429,7 @@ export default async function AdminApprovalsPage({
   }
 
   for (const row of dataChangeRows) {
-    const property = (Array.isArray(row.property) ? row.property[0] : row.property) as {
-      property_type: string | null;
-      opportunity_type: string | null;
-      city: string | null;
-    } | null;
+    const property = Array.isArray(row.property) ? row.property[0] : row.property;
     const queueRow = dataChangeQueue.get(row.ref_no);
     const sentToQueue =
       row.resolved_at &&
@@ -457,6 +457,7 @@ export default async function AdminApprovalsPage({
         resolution_note: row.resolution_note,
         queue_status: sentToQueue && queueRow ? socialStatus(queueRow) : null,
         task_status: (Array.isArray(row.task) ? row.task[0] : row.task)?.status ?? null,
+        has_saved_edit: hasPropertyEditAfterRequest(property?.last_content_change_at, row.occurred_at),
       },
     });
   }
@@ -668,6 +669,7 @@ export default async function AdminApprovalsPage({
                             note={e.data_change.resolution_note}
                             queueStatus={e.data_change.queue_status}
                             taskStatus={e.data_change.task_status}
+                            hasSavedEdit={e.data_change.has_saved_edit}
                           />
                         ) : (
                           <span className="text-xs text-[var(--muted)]">—</span>

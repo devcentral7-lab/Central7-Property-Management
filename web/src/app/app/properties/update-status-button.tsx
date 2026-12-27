@@ -93,7 +93,7 @@ export function UpdateStatusButton({
               onChange={(e) => setAction(e.target.value)}
               className="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 text-sm"
             >
-              {options.map((o) => (
+              {options.filter((option) => option !== "Drop").map((o) => (
                 <option key={o} value={o}>
                   {statusChangeLabel(o)}
                 </option>

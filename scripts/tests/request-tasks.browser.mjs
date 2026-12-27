@@ -1,4 +1,4 @@
-/** Actual request page, details popup, dashboard and admin start controls. */
+/** Actual request page, details popup, dashboard and admin completion controls. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -16,14 +16,14 @@ const mocks={
   link:`import React from 'react';export default function Link({children,href,...props}){return <a href={href} {...props}>{children}</a>;}`,
   property:`import React from 'react';export const PropertyLink=({refNo,children})=><a href={'/app/properties/'+refNo}>{children}</a>;`,
   loader:`export async function loadMyRequestTasks({status='',limit=25}={}){let tasks=window.fixture;if(new URLSearchParams(location.search).has('empty'))tasks=[];const counts=Object.fromEntries(['pending','in_progress','completed','declined','superseded'].map(value=>[value,tasks.filter(task=>task.status===value).length]));if(status)tasks=tasks.filter(task=>task.status===status);return {tasks:tasks.slice(0,limit),total:new URLSearchParams(location.search).has('many')?31:tasks.length,counts,status,page:1};}`,
-  activity:`export async function startDataChangeTask(id){window.started.push(id);return window.startError?{ok:false,error:window.startError}:{ok:true};}export async function resolveDataChange(){return {ok:true,data:{queued:false,message:'Completed'}};}`,
+  activity:`export async function startDataChangeTask(id){window.started.push(id);return window.startError?{ok:false,error:window.startError}:{ok:true};}export async function resolveDataChange(id){window.completed=id;return {ok:true,data:{queued:false,message:'Completed'}};}`,
   badge:`import React from 'react';export const SocialQueueStatusBadge=({status})=><span>{status}</span>;`,
 };
 await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js'),bundle:true,format:'iife',jsx:'automatic',nodePaths:[path.join(root,'web/node_modules')],tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}},
   stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import Page from '@/app/app/my-requests/page';import {RequestTasksPanel} from '@/app/app/dashboard/request-tasks-panel';import {DataChangeActions} from '@/app/app/activity/data-change-actions';
     window.fixture=['pending','in_progress','completed','declined','superseded'].map((status,i)=>({id:'task-'+i,ref_no:'C7-100',request_action:'Data Change',request_notes:'Request '+i+' details',status,status_note:status==='declined'?'Please correct the documents.':'Update '+i,platforms:['Facebook','Instagram'],platforms_done:status==='completed'?['Facebook','Instagram']:['Facebook'],started_at:i?'2026-12-23T08:00:00Z':null,started_by_name:'Admin',updated_by_name:'Admin',completed_at:status==='completed'?'2026-12-23T09:00:00Z':null,created_at:'2026-12-23T07:00:00Z',updated_at:'2026-12-23T08:00:00Z'}));
     window.refreshes=0;window.started=[];const params=new URLSearchParams(location.search);const app=createRoot(document.getElementById('root'));
-    if(params.has('admin'))app.render(<DataChangeActions id="event-1" resolvedAt={params.has('resolved')?'2026-12-23T08:00:00Z':null} resolvedBy="Admin" note="Waiting for platform updates" queueStatus={params.has('resolved')?'approved':null} taskStatus={params.has('resolved')?'in_progress':'pending'}/>);
+    if(params.has('admin'))app.render(<DataChangeActions id="event-1" hasSavedEdit={params.has('edited')} resolvedAt={params.has('resolved')?'2026-12-23T08:00:00Z':null} resolvedBy="Admin" note="Waiting for platform updates" queueStatus={params.has('resolved')?'approved':null} taskStatus={params.has('resolved')?'in_progress':'pending'}/>);
     else (params.has('dashboard')?RequestTasksPanel():Page({searchParams:Promise.resolve(Object.fromEntries(params))})).then(element=>app.render(element));`,resolveDir:path.join(root,'web'),loader:'tsx'},
   plugins:[{name:'synthetic-services',setup(builder){
     builder.onResolve({filter:/^(next\/(navigation|link)|@\/lib\/request-tasks|@\/app\/app\/(properties\/property-modal|activity\/actions|social-queue\/queue-actions))$/},({path:source})=>({path:source==='next/navigation'?'navigation':source==='next/link'?'link':source.endsWith('request-tasks')?'loader':source.endsWith('property-modal')?'property':source.endsWith('activity/actions')?'activity':'badge',namespace:'mock'}));
@@ -54,10 +54,18 @@ try{
   assert.match(await page.getByRole('link',{name:'Next →',exact:true}).getAttribute('href'),/status=in_progress.*q=C7-100.*page=2/);
   await page.goto(base+'?empty=1');await page.getByText('No requests found.',{exact:true}).waitFor();
   await page.goto(base+'?dashboard=1');const dashboard=page.getByRole('region',{name:'My Requests',exact:true});await dashboard.waitFor();assert.equal(await dashboard.getByRole('link',{name:'View all',exact:true}).getAttribute('href'),'/app/my-requests');
-  await page.goto(base+'?admin=1');await page.getByRole('button',{name:'Start task',exact:true}).click();await page.getByText('In progress',{exact:true}).waitFor();assert.deepEqual(await page.evaluate(()=>window.started),['event-1']);
+  await page.goto(base+'?admin=1');await page.getByText('Pending',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Start task',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Mark as done',exact:true}).isDisabled(),true);
+  await page.getByText('Edit and save this property after the Data Change request before marking it as done.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.completed),undefined);
+  await page.goto(base+'?admin=1&edited=1');
+  assert.equal(await page.getByRole('button',{name:'Mark as done',exact:true}).isEnabled(),true);
+  await page.getByRole('button',{name:'Mark as done',exact:true}).click();await page.waitForFunction(()=>window.completed==='event-1');
+  assert.deepEqual(await page.evaluate(()=>window.started),[],'Completion requires no Start task action');
   await page.goto(base+'?admin=1&resolved=1');await page.getByText('In progress',{exact:true}).waitFor();assert.equal(await page.getByText('Completed',{exact:true}).count(),0,'Saving data does not complete outstanding social work');
   await page.setViewportSize({width:390,height:844});await page.goto(base);await page.getByRole('button',{name:'View Data Change request for C7-100',exact:true}).first().click();await popup.waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:path.join(out,'request-details-mobile.png'),fullPage:true});
-  assert.deepEqual(errors,[]);console.log('Request tasks browser passed: statuses, separate requests, details, reasons, Colombo times, filtering, pagination, refresh, dashboard, admin start and mobile layout.');
+  assert.deepEqual(errors,[]);console.log('Request tasks browser passed: statuses, separate requests, details, reasons, Colombo times, filtering, pagination, refresh, dashboard, direct completion and mobile layout.');
   console.log('Synthetic screenshots: '+out);
 }finally{await browser.close();server.close();}

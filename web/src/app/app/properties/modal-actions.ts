@@ -152,6 +152,8 @@ export async function getPropertyModalData(
           floor_area_sqft: s(property.floor_area_sqft),
           bedrooms: s(property.bedrooms),
           bathrooms: s(property.bathrooms),
+          common_bathrooms: s(attrs.common_bathrooms),
+          attached_bathrooms: s(attrs.attached_bathrooms),
           number_of_floors: s(property.number_of_floors),
           parking_spaces: s(property.parking_spaces),
           age_years: s(property.age_years),

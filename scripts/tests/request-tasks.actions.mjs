@@ -25,7 +25,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,plat
     builder.onLoad({filter:/.*/,namespace:'source'},async({path:source})=>({contents:await fs.readFile(source,'utf8'),loader:'ts',resolveDir:path.dirname(source)}));
   }}]});
 const api=createRequire(import.meta.url)(bundle);let state,checks=0;
-function reset(changes={}){state=globalThis.taskState={profile:{id:'owner',role:'User',display_name:'Owner'},property:{id:'property',ref_no:'C7-100',status:'Active',created_by:'owner',created_by_name:'Owner'},writes:[],paths:[],rpcs:[],queries:[],existing:null,...changes};}
+function reset(changes={}){state=globalThis.taskState={profile:{id:'owner',role:'User',display_name:'Owner'},property:{id:'property',ref_no:'C7-100',status:'Active',created_by:'owner',created_by_name:'Owner'},changedAt:'2026-12-23T09:00:00Z',writes:[],paths:[],rpcs:[],queries:[],existing:null,...changes};}
 globalThis.taskDatabase={from(table){let operation='read',payload,filters=[];const query={
   select(){return query;},eq(key,value){filters.push([key,value]);return query;},neq(){return query;},is(){return query;},order(){return query;},limit(){return query;},or(){return query;},range(){return query;},
   update(value){operation='update';payload=value;return query;},insert(value){operation='insert';payload=value;return query;},upsert(value){operation='upsert';payload=value;return query;},
@@ -36,25 +36,42 @@ globalThis.taskDatabase={from(table){let operation='read',payload,filters=[];con
       return {data:operation==='insert'?{id:'event-1'}:[{id:'event-1'}],error:null};
     }
     state.queries.push({table,filters});
-    return {data:table==='properties'?state.property:table==='social_media_queue'?state.existing:table==='property_status_events'?filters.some(([key])=>key==='id')?{id:'event-1',property_id:'property',ref_no:'C7-100',action:'Data Change',comment:'Fix details',actor_name:'Owner',occurred_at:'2026-12-23T08:00:00Z',resolved_at:null}:null:[],count:0,error:null};
+    return {data:table==='properties'?state.property:table==='social_media_queue'?state.existing:table==='property_status_events'?filters.some(([key])=>key==='id')?{id:'event-1',property_id:'property',ref_no:'C7-100',action:'Data Change',comment:'Fix details',actor_name:'Owner',occurred_at:'2026-12-23T08:00:00Z',resolved_at:null,property:state.missingProperty?null:{last_content_change_at:state.changedAt}}:null:[],count:0,error:null};
   },single(){return query.execute();},maybeSingle(){return query.execute();},then(resolve,reject){return query.execute().then(resolve,reject);},};return query;},
   async rpc(name,args){state.rpcs.push({name,args});return {error:null};}};
 function form(action,comment='Fix details'){const data=new FormData();data.set('ref_no','C7-100');data.set('action',action);data.set('comment',comment);data.append('platforms','Facebook');return data;}
-for(const action of ['Republish','Data Change','Drop']){
+for(const action of ['Republish','Data Change','Drop','Closed']){
   reset();const result=await api.updatePropertyStatus(form(action));assert.equal(result.ok,true);
   const queue=state.writes.find(write=>write.table==='social_media_queue');
   const completed=state.writes.find(write=>write.table==='change_request_tasks');
   if(action==='Republish')assert.equal(queue.payload.source_request_id,'event-1');
   if(action==='Data Change'){assert.equal(queue,undefined);assert.equal(completed,undefined,'Unresolved data changes remain pending');}
-  if(action==='Drop'){assert.equal(queue,undefined);assert.equal(completed.payload.status,'completed');assert.deepEqual(completed.filters,[['request_event_id','event-1']]);}
+  if(action==='Drop'||action==='Closed'){assert.equal(queue,undefined);assert.equal(completed.payload.status,'completed');assert.deepEqual(completed.filters,[['request_event_id','event-1']]);}
   assert.ok(state.paths.includes('/app/my-requests'));checks++;
 }
-reset({existing:{requested_platforms:['Facebook']}});
-assert.equal((await api.updatePropertyStatus(form('Drop'))).ok,true);assert.equal(state.writes.find(write=>write.table==='social_media_queue').payload.source_request_id,'event-1');checks++;
+for(const action of ['Drop','Closed']){
+ reset({existing:{requested_platforms:['Facebook']}});
+ assert.equal((await api.updatePropertyStatus(form(action))).ok,true);
+ const queue=state.writes.find(write=>write.table==='social_media_queue').payload;
+ assert.equal(queue.source_request_id,'event-1');assert.equal(queue.approved_action,action);
+ assert.equal(queue.approved_by,'System (automatic routing)');assert.ok(Number.isFinite(Date.parse(queue.approved_at)));
+ assert.deepEqual(queue.platform_dates,{});assert.equal(queue.completed_at,null);checks++;
+}
 reset({property:{id:'property',created_by:'someone-else'}});assert.equal((await api.updatePropertyStatus(form('Republish'))).ok,false);assert.equal(state.writes.length,0);checks++;
 reset();assert.equal((await api.updatePropertyStatus(form('Data Change',''))).ok,false);assert.equal(state.writes.length,0);checks++;
 reset();assert.equal((await api.startDataChangeTask('event-1')).ok,false);assert.equal(state.rpcs.length,0);checks++;
 reset({profile:{id:'admin',role:'Admin',display_name:'Admin'}});assert.equal((await api.startDataChangeTask('event-1')).ok,true);assert.deepEqual(state.rpcs,[{name:'start_change_request_task',args:{p_event_id:'event-1'}}]);checks++;
+for(const changedAt of [null,'2026-12-23T07:00:00Z','2026-12-23T08:00:00Z','invalid']){
+  reset({profile:{id:'admin',role:'Admin',display_name:'Admin'},changedAt});
+  for(const platforms of [undefined,[],['Facebook']]){
+    const result=await api.resolveDataChange('event-1',platforms);
+    assert.equal(result.ok,false);assert.match(result.error,/Edit and save this property after/);
+    assert.equal(state.writes.length,0,'Blocked completion must not change tasks, requests or queue');checks++;
+  }
+}
+reset({profile:{id:'admin',role:'Admin',display_name:'Admin'},missingProperty:true});
+assert.equal((await api.resolveDataChange('event-1',[])).ok,false);assert.equal(state.writes.length,0);checks++;
+reset();assert.equal((await api.resolveDataChange('event-1',[])).ok,false);assert.equal(state.writes.length,0);checks++;
 for(const existing of [null,{approved_action:'Republish',source_request_id:'original-request',approved_at:null,completed_at:null,requested_platforms:['Facebook']}]){
   reset({profile:{id:'admin',role:'Admin',display_name:'Admin'},existing});
   assert.equal((await api.resolveDataChange('event-1',['Facebook'])).ok,true);

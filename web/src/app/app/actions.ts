@@ -21,6 +21,7 @@ import {
 } from "@/lib/gemini/extract-property";
 import { diffPropertyFields } from "@/lib/property-field-diff";
 import { validateRequiredPropertyImage } from "@/lib/required-property-image";
+import { parseApartmentBathrooms } from "@/lib/apartment-bathrooms";
 
 export type ExtractPropertyResult =
   | { ok: true; fields: Record<string, string>; notes: string[]; configured: true }
@@ -123,6 +124,13 @@ async function buildPropertyPayload(formData: FormData) {
   ];
 
   const type_attributes: Record<string, unknown> = {};
+  let bathrooms = num(formData.get("bathrooms"));
+  if (propertyType === "Apartment") {
+    const counts = parseApartmentBathrooms(formData.get("common_bathrooms"), formData.get("attached_bathrooms"), bathrooms);
+    bathrooms = counts.total;
+    if (counts.common !== null) type_attributes.common_bathrooms = counts.common;
+    if (counts.attached !== null) type_attributes.attached_bathrooms = counts.attached;
+  }
   const partnerRefNo = contactType === "Partner" ? str(formData.get("agent_ref_no")).slice(0, 50) : "";
   if (partnerRefNo) type_attributes.agent_ref_no = partnerRefNo;
   if (propertyType === "Land" || propertyType === "Commercial Property") {
@@ -187,7 +195,7 @@ async function buildPropertyPayload(formData: FormData) {
       land_size_perch: num(formData.get("land_size_perch")),
       floor_area_sqft,
       bedrooms: num(formData.get("bedrooms")),
-      bathrooms: num(formData.get("bathrooms")),
+      bathrooms,
       number_of_floors: num(formData.get("number_of_floors")),
       parking_spaces: num(formData.get("parking_spaces")),
       age_years: num(formData.get("age_years")),
@@ -604,16 +612,17 @@ async function changePropertyStatus(formData: FormData) {
         .maybeSingle();
       platforms = (lastRequest?.requested_platforms ?? []) as string[];
     }
-    // Never posted anywhere: nothing to take down, so no approval needed.
+    // Never posted anywhere: nothing to take down.
     if (platforms.length) {
+      const directToSocial = action === "Drop" || action === "Closed";
       const { error: queueErr } = await service.from("social_media_queue").upsert(
         {
           property_id: property.id,
           ref_no: property.ref_no,
           approved_action: action,
           source_request_id: requestEvent.id,
-          approved_by: null,
-          approved_at: null,
+          approved_by: directToSocial ? "System (automatic routing)" : null,
+          approved_at: directToSocial ? new Date().toISOString() : null,
           requested_platforms: platforms,
           platform_dates: {},
           completed_at: null,

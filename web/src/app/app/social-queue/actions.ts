@@ -88,6 +88,7 @@ async function approve(formData: FormData) {
   if (row.completed_at) {
     throw new Error("Already published — cannot approve again");
   }
+  if (row.approved_at) throw new Error("This request was already approved");
 
   const requested = (row.requested_platforms ?? []) as string[];
   const chosen = new Set(formData.getAll("platforms").map((v) => str(v)));
@@ -97,15 +98,19 @@ async function approve(formData: FormData) {
     throw new Error("Select at least one platform to approve");
   }
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("social_media_queue")
     .update({
       approved_by: profile.display_name,
       approved_at: new Date().toISOString(),
       requested_platforms: approved as typeof row.requested_platforms,
     })
-    .eq("id", id);
+    .eq("id", id)
+    .is("approved_at", null)
+    .is("completed_at", null)
+    .select("id");
   if (error) throw error;
+  if (!updated?.length) throw new Error("This request changed or was already approved. Refresh and try again.");
 
   await logAudit({
     category: "queue",
@@ -218,11 +223,15 @@ async function publish(formData: FormData) {
     throw new Error(`Tick ${missing.join(", ")} before marking done`);
   }
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("social_media_queue")
-    .update({ completed_at: new Date().toISOString() })
-    .eq("id", id);
+    .update({ completed_at: new Date().toISOString(), completed_by: profile.display_name })
+    .eq("id", id)
+    .eq("approved_at", row.approved_at)
+    .is("completed_at", null)
+    .select("id");
   if (error) throw error;
+  if (!updated?.length) throw new Error("This request changed or was already completed. Refresh and try again.");
 
   await logAudit({
     category: "queue",
@@ -258,7 +267,7 @@ async function revert(formData: FormData) {
   if (row.completed_at) {
     const { error } = await supabase
       .from("social_media_queue")
-      .update({ completed_at: null })
+      .update({ completed_at: null, completed_by: null })
       .eq("id", id);
     if (error) throw error;
 

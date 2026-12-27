@@ -25,7 +25,7 @@ globalThis.historyDatabase={from(table){let records=[...(table==='audit_log'?aud
   select(){return query;},in(key,values){records=records.filter(row=>values.includes(row[key]));return query;},eq(key,value){records=records.filter(row=>row[key]===value);return query;},is(key,value){return query.eq(key,value);},
   not(key,operator,value){if(operator==='ilike'){assert.equal(value,'crm\\_%','The underscore in the CRM action prefix is literal');records=records.filter(row=>!String(row[key]).toLowerCase().startsWith('crm_'));}else{assert.equal(value,'status:%');records=records.filter(row=>!String(row[key]).startsWith('status:'));}return query;},
   neq(key,value){records=records.filter(row=>row[key]!==value);return query;},ilike(key,value){assert.equal(value,'crm\\_%');records=records.filter(row=>String(row[key]).toLowerCase().startsWith('crm_'));return query;},
-  order(){records.sort((a,b)=>new Date(b.occurred_at)-new Date(a.occurred_at));return query;},
+  order(key,{ascending}){records.sort((a,b)=>(ascending?1:-1)*(new Date(a[key])-new Date(b[key])));return query;},
   async limit(size){return {data:records.slice(0,size),error:null};},
 };return query;}};
 let result=await loadPropertyActivity('C7-100');
@@ -38,5 +38,16 @@ assert.equal(result.find(e=>e.id==='status-status').comment,'Please correct the 
 assert.equal(result.some(e=>e.id==='audit-other'),false);checks++;
 assert.equal(result.filter(e=>e.history_kind==='crm')[0].id,'audit-crm-44');checks++;
 audits=normal;result=await loadPropertyActivity('C7-100');assert.equal(result.some(e=>e.history_kind==='crm'),false);checks++;
+// Creation may be logged seconds after queueing; it still anchors the bottom.
+events=[{id:'queued',ref_no:'C7-100',action:'Publish',actor_name:'Owner',comment:'',requested_platforms:[],archived_at:null,occurred_at:'2026-12-24T11:03:00Z'}];
+audits=[{...normal[0],occurred_at:'2026-12-24T11:03:05Z'}];
+result=await loadPropertyActivity('C7-100');assert.deepEqual(result.map(e=>e.action),['Queued for Publishing','Listing created']);checks++;
+audits[0].occurred_at=events[0].occurred_at;result=await loadPropertyActivity('C7-100');assert.equal(result.at(-1).action,'Listing created');checks++;
+audits=[normal[0],...Array.from({length:55},(_,i)=>({...normal[1],id:'update-'+i,action:'update',occurred_at:new Date(Date.UTC(2026,11,24,0,i)).toISOString()})),...crm];
+result=await loadPropertyActivity('C7-100');assert.equal(result.filter(e=>e.history_kind==='normal').length,40);checks++;
+assert.equal(result.filter(e=>e.history_kind==='crm').length,40);checks++;
+assert.equal(result.at(-1).id,'audit-created','Creation survives busy histories without exceeding tab limits');checks++;
+assert.equal(result.filter(e=>e.id==='audit-created').length,1);checks++;
+assert.equal(result.filter(e=>e.action==='Listing updated')[0].id,'audit-update-54');checks++;
 events=[];audits=[];assert.deepEqual(await loadPropertyActivity('C7-100'),[]);checks++;
 console.log(`Property history passed: ${checks} checks (source grouping, CRM/normal limits, property scoping, chronological order and preserved details).`);

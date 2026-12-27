@@ -98,6 +98,8 @@ const COLUMNS: Column[] = [
   { header: "View", width: 16, value: (p) => text(p.view) },
   { header: "Bedrooms", width: 11, kind: "int", value: (p) => num(p.bedrooms) },
   { header: "Bathrooms", width: 11, kind: "int", value: (p) => num(p.bathrooms) },
+  { header: "Common Bathrooms", width: 19, kind: "int", value: (p) => p.property_type === "Apartment" ? num(attr(p, "common_bathrooms")) : null },
+  { header: "Attached Bathrooms", width: 20, kind: "int", value: (p) => p.property_type === "Apartment" ? num(attr(p, "attached_bathrooms")) : null },
   { header: "Floor Area (sq.ft)", width: 18, kind: "measure", value: (p) => num(p.floor_area_sqft) },
   { header: "Land (perches)", width: 15, kind: "measure", value: (p) => num(p.land_size_perch) },
   { header: "Floors", width: 9, kind: "int", value: (p) => num(p.number_of_floors) },

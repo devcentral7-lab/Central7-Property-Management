@@ -9,6 +9,8 @@ export function typeSpecificKeys(propertyType: string): Set<string> {
       "apartment_floor",
       "bedrooms",
       "bathrooms",
+      "common_bathrooms",
+      "attached_bathrooms",
       "floor_area_sqft",
       "parking_spaces",
       "view",

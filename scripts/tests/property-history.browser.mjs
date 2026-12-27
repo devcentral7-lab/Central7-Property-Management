@@ -34,6 +34,7 @@ try{
   await page.goto(base);await page.getByRole('button',{name:/^History/}).click();await popup.waitFor();
   assert.equal(await normal.getAttribute('aria-selected'),'true');
   await popup.getByText('Listing created',{exact:true}).waitFor();await popup.getByText('CRM mentioned in a normal note',{exact:true}).waitFor();
+  assert.deepEqual(await popup.locator('ol > li > div > p.font-semibold').allTextContents(),['Data Change','Listing created'],'Creation is last when timestamps match');
   assert.equal(await popup.getByText('Appointment completed',{exact:true}).count(),0);
   await normal.focus();await page.keyboard.press('ArrowRight');assert.equal(await crm.getAttribute('aria-selected'),'true');
   await popup.getByText('Appointment completed',{exact:true}).waitFor();assert.equal(await popup.getByText('Listing created',{exact:true}).count(),0);
@@ -50,6 +51,7 @@ try{
   assert.deepEqual(errors,[]);console.log('Property history browser passed: separate timelines, keyboard tabs, reset, empty states and mobile layout.');
   await page.goto(base+'?lazy=1');await page.getByRole('button',{name:/^History/}).waitFor();assert.equal(await page.evaluate(()=>window.historyCalls),0,'Opening the property does not fetch history');
   await page.getByRole('button',{name:/^History/}).click();await popup.getByText('Listing created',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.historyCalls),1);
+  assert.equal(await popup.locator('ol > li').last().getByText('Listing created',{exact:true}).count(),1,'Lazy history uses the same creation-last ordering');
   await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await page.getByRole('button',{name:/^History/}).click();assert.equal(await page.evaluate(()=>window.historyCalls),1,'Reopening the same popup reuses its loaded timeline');
   await page.goto(base+'?lazy=1&failure=1');await page.getByRole('button',{name:/^History/}).click();await popup.getByRole('alert').waitFor();
   await page.evaluate(()=>window.historyFailure=false);await popup.getByRole('button',{name:'Retry',exact:true}).click();await popup.getByText('Listing created',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.historyCalls),2);

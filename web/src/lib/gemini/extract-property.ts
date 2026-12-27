@@ -30,6 +30,8 @@ export type ExtractedPropertyFields = {
   floor_area_sqft?: number | string | null;
   bedrooms?: number | string | null;
   bathrooms?: number | string | null;
+  common_bathrooms?: number | string | null;
+  attached_bathrooms?: number | string | null;
   number_of_floors?: number | string | null;
   parking_spaces?: number | string | null;
   age_years?: number | string | null;
@@ -172,6 +174,14 @@ export function normalizeExtractedFields(
     set("amenities", strVal(raw.amenities));
   }
 
+  for (const key of ["common_bathrooms", "attached_bathrooms"] as const) {
+    const value = strVal(raw[key]);
+    if (/^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) <= 2_147_483_647) out[key] = value;
+  }
+  if ((out.common_bathrooms !== undefined || out.attached_bathrooms !== undefined) && (!out.property_type || out.property_type === "Apartment")) {
+    out.bathrooms = String(Number(out.common_bathrooms ?? 0) + Number(out.attached_bathrooms ?? 0));
+  }
+
   return out;
 }
 
@@ -198,6 +208,7 @@ function buildPrompt(
     `currency: ${lists.currencies.join(" | ")}`,
     "",
     "Numeric fields: land_size_perch, floor_area_sqft, bedrooms, bathrooms,",
+    "common_bathrooms, attached_bathrooms (non-negative whole numbers; apartments only),",
     "number_of_floors, parking_spaces, age_years, built_up_area,",
     "price_per_perch, price_per_sqft, price_total, budget — plain numbers only.",
     "Amounts: k = thousand (400k = 400000), lakh = 100000 (25 lakhs = 2500000), M/Mn/million = 1000000 (Rs 45M = 45000000), bn = 1000000000.",
@@ -211,6 +222,7 @@ function buildPrompt(
     "Map semi/partly furnished → Partly Furnished; unfurnished → Not Furnished; fully furnished → Fully Furnished.",
     "Map owner/direct/landlord → contact_type Direct; agent/broker/partner → Partner.",
     "For apartments, 'rooms' means bedrooms.",
+    "For apartments, distinguish common/shared bathrooms from attached/en-suite bathrooms. Extract the breakdown only when explicitly stated; never assign an unspecified total to either category. bathrooms is the total.",
     ...(cities.length ? [`city: use the exact name from this list: ${cities.join(", ")}.`] : []),
     search
       ? "apartment_complex: JSON array of every apartment building or complex named, [] if none."
@@ -225,6 +237,7 @@ function buildPrompt(
     "contact_type, contact_name, contact_phone_1, contact_phone_2, contact_email,",
     "opportunity_type, property_type, property_subtype, city, address, purpose,",
     "land_size_perch, floor_area_sqft, bedrooms, bathrooms, number_of_floors,",
+    "common_bathrooms, attached_bathrooms,",
     "parking_spaces, age_years, apartment_complex, apartment_floor, view,",
     "suitable_for, built_up_area, currency, furnished,",
     "price_per_perch, price_per_sqft, price_total, budget, amenities, comments",
@@ -278,6 +291,8 @@ const TYPE_DETAIL_KEYS = [
   "floor_area_sqft",
   "bedrooms",
   "bathrooms",
+  "common_bathrooms",
+  "attached_bathrooms",
   "number_of_floors",
   "parking_spaces",
   "age_years",
