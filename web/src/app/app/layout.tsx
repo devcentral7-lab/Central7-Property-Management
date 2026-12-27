@@ -5,6 +5,7 @@ import { signOut } from "@/app/app/actions";
 import { PropertyModalProvider } from "@/app/app/properties/property-modal";
 import { CitiesProvider } from "@/components/cities-context";
 import { loadCities } from "@/lib/cities-server";
+import { CRM_NAV_ITEMS } from "@/lib/workspace-navigation";
 import { AppSidebar, type SidebarNavItem } from "./app-sidebar";
 import { NavigationPendingProvider, PendingMain } from "./navigation-pending";
 import { SIDEBAR_COOKIE } from "./sidebar-cookie";
@@ -79,7 +80,6 @@ export default async function AppLayout({
               },
               { href: "/app/activity", label: "Activity Log", icon: "activity" },
               { href: "/app/finance", label: "Finance", icon: "finance" },
-              { href: "/app/crm", label: "Client CRM", icon: "users" },
             ] as SidebarNavItem[])
           : []),
         ...(socialOk
@@ -110,6 +110,7 @@ export default async function AppLayout({
           <div className="flex min-h-screen flex-col bg-[var(--bg)] lg:flex-row">
             <AppSidebar
               items={nav}
+              crmItems={isAdmin ? CRM_NAV_ITEMS : undefined}
               displayName={profile.display_name}
               role={profile.role}
               signOutAction={signOut}

@@ -2,14 +2,17 @@ import { SEARCH_FILTER_KEYS, searchFiltersFromParams, type SearchFilterValues } 
 
 export const CRM_STAGES = {
   call: "New call", inquiry: "Inquiry", options: "Options offered", appointments: "Appointments",
-  closed_won: "Closed · successful", closed_lost: "Closed · unsuccessful",
+  offer: "Offer", legal: "Legal", closed_won: "Won", closed_lost: "Lost",
 } as const;
 export type CrmStage = keyof typeof CRM_STAGES;
-export const CRM_TABS = ["all", "calls", "inquiries", "appointments", "closed"] as const;
+export const CRM_TABS = ["all", "calls", "inquiries", "appointments", "offers", "legal", "closed"] as const;
 export type CrmTab = typeof CRM_TABS[number];
 export const CRM_TAB_STAGES: Record<CrmTab, CrmStage[]> = {
-  all: [], calls: [], inquiries: ["inquiry", "options", "appointments"], appointments: ["appointments"], closed: ["closed_won", "closed_lost"],
+  all: [], calls: [], inquiries: ["inquiry", "options", "appointments"], appointments: ["appointments"], offers: ["offer"], legal: ["legal"], closed: ["closed_won", "closed_lost"],
 };
+export const CRM_CALL_TYPES = ["direct", "agent"] as const;
+export type CrmCallType = typeof CRM_CALL_TYPES[number];
+export type CrmMember = { id: string; display_name: string };
 export const APPOINTMENT_STATUSES = ["scheduled", "completed", "cancelled", "no_show"] as const;
 export const CRM_CONTACT_SOURCES = ["Facebook", "Ikman.lk", "Lanka Property", "Website"] as const;
 export const CRM_INQUIRY_STATUSES = ["Active", "On Hold", "Closed", "Lost"] as const;
@@ -19,6 +22,7 @@ export type CrmInquiryStatus = typeof CRM_INQUIRY_STATUSES[number];
 export type CrmContactSource = typeof CRM_CONTACT_SOURCES[number];
 export type AppointmentStatus = typeof APPOINTMENT_STATUSES[number];
 export type CrmCase = {
+  call_type?: CrmCallType; origin?: "inquiry" | "direct_appointment";
   id: string; client_id: string; title: string; customer_name: string; phone: string; initial_property_id: string | null;
   contact_source: CrmContactSource | null;
   inquiry_status: CrmInquiryStatus;
@@ -33,13 +37,15 @@ export type CrmOption = {
   label: string; notes: string; match_percent: number | null; match_hits: string[]; offered_at: string | null;
 };
 export type CrmAppointment = {
+  member_id?: string | null; member_name?: string | null;
   id: string; case_id: string; option_id: string; scheduled_at: string; status: AppointmentStatus;
   notes: string; feedback: string; completed_at: string | null; actor_name: string;
 };
-export type CrmCall = { id: string; direction: "incoming" | "outgoing"; called_at: string; notes: string; actor_name: string; status: CrmCallStatus; completed_at: string | null; updated_at: string; property_ref?: string | null; contact_source?: CrmContactSource | null };
+export type CrmCall = { id: string; call_type?: CrmCallType; direction: "incoming" | "outgoing"; called_at: string; notes: string; actor_name: string; status: CrmCallStatus; completed_at: string | null; updated_at: string; property_ref?: string | null; contact_source?: CrmContactSource | null };
 export const CRM_CALL_STATUSES = ["scheduled", "completed", "cancelled"] as const;
 export type CrmCallStatus = typeof CRM_CALL_STATUSES[number];
 export type CrmClient = {
+  call_type?: CrmCallType;
   id: string; customer_name: string; phone: string; contact_source: CrmContactSource | null;
   remarks: string; feedback: string; created_by_name: string; created_at: string; updated_at: string;
 };
@@ -48,7 +54,7 @@ export type CrmCallRecord = CrmCall & {
   client_id: string; case_id: string | null; property_ref: string | null; contact_source: CrmContactSource | null;
   customer_name: string; phone: string;
 };
-export type CrmContactCommand = "record_call" | "client_details" | "convert_call" | "update_call" | "link_call";
+export type CrmContactCommand = "record_call" | "client_details" | "convert_call" | "update_call" | "link_call" | "book_appointment";
 export type CrmContactSaved = { id: string; client_id: string; case_id: string | null };
 export type CrmContactSelection = { kind: "client" | "call"; id: string };
 export type CrmCalendarEvent = {
@@ -57,17 +63,20 @@ export type CrmCalendarEvent = {
 };
 export type CrmCalendarData = { events: CrmCalendarEvent[]; truncated: boolean };
 export type CrmCalendarView = "day" | "week" | "month";
-export const CRM_STEPS = ["overview", "inquiry", "options", "appointments", "closure", "history"] as const;
+export const CRM_STEPS = ["overview", "inquiry", "options", "appointments", "offer", "legal", "closure", "history"] as const;
 export type CrmStep = typeof CRM_STEPS[number];
 export type CrmEvent = { id: string; action: string; note: string; actor_name: string; occurred_at: string; details?: Record<string, unknown> };
 export type CrmDetail = {
+  deal?: CrmDeal | null;
   record: CrmCase; options: CrmOption[]; appointments: CrmAppointment[]; calls: CrmCall[]; events: CrmEvent[];
 };
+export type CrmDeal = { case_id: string; appointment_id: string; currency: "LKR" | "USD"; buyer_offer: number; seller_expected: number; settled_amount: number | null; advance_amount: number | null; advance_paid_at: string | null; accepted_at: string | null; updated_at: string };
+export type CrmLegalNote = { id: string; note: string; actor_name: string; created_at: string };
 export type CrmMatch = {
   property_id: string; ref_no: string; property_type: string; city: string | null;
   currency: string; price_total: number | null; match_percent: number; match_hits: string[];
 };
-export type CrmCommand = "create" | "details" | "promote" | "inquiry" | "inquiry_status" | "inquiry_priority" | "call" | "call_update" | "outside" | "option" | "remove_option" | "appointment" | "close" | "reopen";
+export type CrmCommand = "create" | "details" | "promote" | "inquiry" | "inquiry_status" | "inquiry_priority" | "call" | "call_update" | "outside" | "option" | "remove_option" | "appointment" | "close" | "reopen" | "offer" | "accept_offer" | "legal_note" | "mark_won";
 export type CrmResult<T> = { ok: true; data: T } | { ok: false; error: string };
 const NUMERIC_FILTERS = SEARCH_FILTER_KEYS.filter((key) => key.endsWith("_min") || key.endsWith("_max"));
 

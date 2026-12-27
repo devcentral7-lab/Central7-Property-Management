@@ -76,6 +76,35 @@ const inquirySearchEnd=mocks.actions.indexOf('export async function getCrmHistor
 mocks.actions=mocks.actions.slice(0,inquirySearchStart)+`
 export async function searchCrmInquiries(clientId,term='',page=0){const rows=window.__inquiries.filter(c=>c.client_id===clientId&&c.title.toLowerCase().includes(term.toLowerCase()));return searchResponse('inquiry',term,{rows:rows.slice(page*25,page*25+25),hasMore:rows.length>(page+1)*25});}
 `+mocks.actions.slice(inquirySearchEnd);
+mocks.actions += `export async function getCrmLegalNotes(caseId,page=0){return {ok:true,data:{rows:(window.__legalNotes??[]).filter(n=>n.case_id===caseId).slice(page*25,page*25+25),hasMore:false}};}`;
+mocks.actions = mocks.actions.replace('export async function mutateCrm(', 'async function legacyMutateCrm(').replace('export async function mutateCrmContact(', 'async function legacyMutateCrmContact(');
+mocks.actions += `
+function rerender(){if(window.__saleMode)setTimeout(()=>window.__renderCrm(),0);}
+export async function mutateCrm(command,id,data){
+ if(!window.__saleMode)return legacyMutateCrm(command,id,data);
+ window.__commands.push({command,id,data});if(window.__failCommand===command)return {ok:false,error:'Test save failed. Please retry.'};
+ const detail=window.__props.detail;
+ if(command==='appointment'){const a=detail.appointments.find(a=>a.id===data.id);Object.assign(a,data,{member_name:'Staff Member'});}
+ if(command==='offer'){detail.deal={...data,case_id:id,advance_amount:null,advance_paid_at:null,accepted_at:null};detail.record.stage='offer';}
+ if(command==='accept_offer'){Object.assign(detail.deal,data,{accepted_at:new Date().toISOString()});detail.record.stage='legal';}
+ if(command==='legal_note')window.__legalNotes.push({id:'note-'+window.__commands.length,case_id:id,note:data.note,actor_name:'Admin',created_at:new Date().toISOString()});
+ if(command==='mark_won'||command==='inquiry_status'){detail.record.closed_at=new Date().toISOString();detail.record.stage=command==='mark_won'?'closed_won':'closed_lost';detail.record.inquiry_status=command==='mark_won'?'Closed':'Lost';detail.record.closure_reason=data.reason;}
+ if(command==='promote'){detail.record.stage='inquiry';detail.record.origin='inquiry';}
+ detail.record.updated_at=new Date().toISOString();rerender();return {ok:true,data:id};
+}
+export async function mutateCrmContact(command,id,data){
+ if(!window.__saleMode)return legacyMutateCrmContact(command,id,data);
+ if(command!=='book_appointment'){
+  const saved=await legacyMutateCrmContact(command,id,data);
+  if(command==='record_call'){const call=window.__callRecords.find(c=>c.id===saved.data.id);call.call_type=data.call_type;window.__props.callRows=window.__callRecords;window.__props.total=window.__callRecords.length;}
+  rerender();return saved;
+ }
+ window.__commands.push({command,id,data});if(window.__failCommand===command)return {ok:false,error:'Test save failed. Please retry.'};
+ const call=window.__callRecords.find(c=>c.id===id),caseId='appointment-case-'+id;call.case_id=caseId;
+ const option={id:'viewing-option',case_id:caseId,kind:'internal',property_id:'p1',label:data.ref_no,notes:'',match_percent:null,offered_at:new Date().toISOString(),match_hits:[]};
+ window.__props.detail={record:{...window.__template,customer_name:call.customer_name,phone:call.phone,call_type:call.call_type,id:caseId,client_id:call.client_id,title:'Appointment for '+data.ref_no,stage:'appointments',origin:'direct_appointment'},options:[option],appointments:[{id:'viewing-1',case_id:caseId,option_id:option.id,scheduled_at:data.scheduled_at,status:'scheduled',member_id:data.member_id,member_name:'Staff Member',notes:data.notes,feedback:''}],calls:[call],events:[],deal:null};
+ window.__props.tab='appointments';rerender();return {ok:true,data:{id,client_id:call.client_id,case_id:caseId}};
+}`;
 await build({
   absWorkingDir: path.join(root, 'web'),
   tsconfigRaw: { compilerOptions: { jsx: 'react-jsx' } },
@@ -97,13 +126,17 @@ await build({
       window.__callRecords=[{id:'call-one',client_id:'client-1',case_id:null,customer_name:record.customer_name,phone:record.phone,direction:'incoming',called_at:'2026-12-23T04:30:00Z',notes:'First call only notes',status:'completed',actor_name:'Admin',property_ref:null,contact_source:'Facebook'},{id:'call-two',client_id:'client-1',case_id:null,customer_name:record.customer_name,phone:record.phone,direction:'outgoing',called_at:'2026-12-23T05:30:00Z',notes:'Second call only notes',status:'completed',actor_name:'Admin',property_ref:'C7-101',contact_source:'Website'},{id:'call-planned',client_id:'client-1',case_id:'inquiry-1',customer_name:record.customer_name,phone:record.phone,direction:'outgoing',called_at:'2026-12-24T04:30:00Z',notes:'Planned call only notes',status:'scheduled',actor_name:'Admin',property_ref:'C7-101',contact_source:'Website'}];
       const offered=[1,2,3].map(n=>({id:'inside-'+n,kind:'internal',property_id:'p'+n,label:'C7-'+(100+n),notes:'',match_percent:95,match_hits:['City'],offered_at:record.created_at})).concat([1,2].map(n=>({id:'outside-'+n,kind:'outside',property_id:null,label:'Partner option '+n,notes:'',match_percent:null,match_hits:[],offered_at:record.created_at})));
       window.__optionRows=offered;
-      const props={rows:[record],total:1,detail:location.search.includes('calendar=1')||location.search.includes('list=1')?null:{record,options:offered,appointments:[],calls:[{id:'call1',direction:'incoming',called_at:record.created_at,notes:'Asked about an apartment',actor_name:'Admin',status:'completed'},{id:'planned-call',direction:'outgoing',called_at:'2026-12-24T04:30:00Z',notes:'Call back with options',actor_name:'Admin',status:'scheduled'}],events:[]},tab:'all',q:'',page:1,options,complexes:[],creators:[],view:location.search.includes('calendar=1')?'calendar':'list',calendarDay:'2026-12-23',today:'2026-12-23',calendarData:{events:window.__calendarEvents,truncated:false}};
+      const props={members:[{id:'staff-1',display_name:'Staff Member'}],rows:[record],total:1,detail:location.search.includes('calendar=1')||location.search.includes('list=1')?null:{record,options:offered,appointments:[],calls:[{id:'call1',direction:'incoming',called_at:record.created_at,notes:'Asked about an apartment',actor_name:'Admin',status:'completed'},{id:'planned-call',direction:'outgoing',called_at:'2026-12-24T04:30:00Z',notes:'Call back with options',actor_name:'Admin',status:'scheduled'}],events:[]},tab:'all',q:'',page:1,options,complexes:[],creators:[],view:location.search.includes('calendar=1')?'calendar':'list',calendarDay:'2026-12-23',today:'2026-12-23',calendarData:{events:window.__calendarEvents,truncated:false}};
       props.clientRows=window.__clients;props.callRows=window.__callRecords;
+      props.workspaceMode=location.search.includes('workspace=1');props.initialNewCall=location.search.includes('new-call=1');
       if(location.search.includes('no-notes=1'))props.detail.calls=props.detail.calls.map(c=>({...c,notes:'   '}));
       if(location.search.includes('closed=1')){record.closed_at='2026-12-23T05:00:00Z';record.stage='closed_lost';record.inquiry_status='Closed';}
       if(location.search.includes('calls=1')){props.detail=null;props.view='list';props.tab='calls';props.total=3;}
       if(location.search.includes('inquiries=1')){props.detail=null;props.view='list';props.tab='inquiries';props.rows=window.__inquiries;props.total=2;}
-      createRoot(document.getElementById('root')).render(location.search.includes('normal=1')?React.createElement(PropertySearchForm,{options,filters:searchFiltersFromParams({}),complexes:[]}):React.createElement(CrmWorkspace,props));`,
+      window.__saleMode=location.search.includes('sale=1');window.__legalNotes=[];window.__template=record;
+      if(window.__saleMode){props.detail=null;props.tab='calls';props.view='list';props.total=3;}
+      window.__props=props;const appRoot=createRoot(document.getElementById('root'));
+      window.__renderCrm=()=>appRoot.render(location.search.includes('normal=1')?React.createElement(PropertySearchForm,{options,filters:searchFiltersFromParams({}),complexes:[]}):React.createElement(CrmWorkspace,{...props}));window.__renderCrm();`,
     resolveDir: root, loader: 'tsx',
   },
   outfile: path.join(out, 'app.js'), bundle: true, format: 'iife', jsx: 'automatic', nodePaths: [path.join(root, 'web/node_modules')],
@@ -116,7 +149,7 @@ await build({
       const source = args.path.startsWith('@/') ? path.join(root, 'web/src', args.path.slice(2)) : null;
       return name ? { path: name, namespace: 'mock' } : source ? { path: source + (existsSync(source + '.tsx') ? '.tsx' : '.ts'), namespace: 'source' } : undefined;
     });
-    builder.onResolve({ filter: /^\.\/actions$/ }, (args) => /[\\/]crm[\\/](workspace|calendar|contacts|history)\.tsx$/.test(args.importer) ? { path: 'actions', namespace: 'mock' } : undefined);
+    builder.onResolve({ filter: /^\.\/actions$/ }, (args) => /[\\/]crm[\\/](workspace|calendar|contacts|history|deal-panel)\.tsx$/.test(args.importer) ? { path: 'actions', namespace: 'mock' } : undefined);
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, (args) => ({ contents: mocks[args.path], resolveDir: path.join(root, 'web'), loader: 'jsx' }));
     builder.onResolve({ filter: /.*/ }, (args) => {
       const relative = args.path.startsWith('.') ? path.resolve(args.resolveDir, args.path) : null;
@@ -144,6 +177,24 @@ try {
   page.on('dialog', (dialog) => { dialogs.push(dialog.type()); return dialog.accept(); });
   page.on('pageerror', (error) => { errors.push(error.message); console.error('Browser error:', error.message); });
   const base = `http://127.0.0.1:${server.address().port}/app/crm`;
+  if (process.env.CRM_SALE_WORKFLOW_SMOKE === '1') {
+    const {runSaleWorkflowBrowser}=await import('./crm.sale-workflow.browser.mjs');
+    await runSaleWorkflowBrowser({page,base,out,errors});
+  } else if (process.env.CRM_WORKSPACE_SMOKE === '1') {
+    await page.goto(`${base}?calls=1&workspace=1&new-call=1`);
+    await page.getByRole('heading',{name:'Calls',exact:true,level:1}).waitFor();
+    assert.equal(await page.getByRole('navigation',{name:'CRM views',exact:true}).count(),0,'Workspace navigation is provided by the sidebar');
+    const initialCall=page.getByRole('dialog',{name:'Record Phone Call',exact:true});await initialCall.waitFor();
+    await initialCall.getByRole('button',{name:'Cancel',exact:true}).click();await initialCall.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>new URL(window.__nav,'https://example.test').searchParams.has('new')),false,'Cancel clears the new-call navigation state');
+    await page.getByRole('button',{name:'+ Record Phone Call',exact:true}).click();await initialCall.waitFor();
+    await initialCall.getByLabel('Customer Name *',{exact:true}).fill('Workspace Test Client');
+    await initialCall.getByLabel('Phone Number *',{exact:true}).fill('0771231231');
+    await initialCall.getByRole('button',{name:'Save Call',exact:true}).click();await initialCall.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.__commands.at(-1).command),'record_call','Workspace uses the existing call workflow');
+    assert.equal(errors.length,0,errors.join('\n'));
+    console.log('CRM workspace call smoke passed: direct call dialog, sidebar navigation mode, cancel URL cleanup and saved call.');
+  } else {
   await page.goto(base);
   await page.getByRole('heading', { name: 'Client CRM', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Call & Client', exact: true }).click();
@@ -236,7 +287,7 @@ try {
   await page.getByRole('dialog').waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Change Status',exact:true}).click();
   await inquiryStatus.selectOption('Closed');
-  await page.getByLabel('Closure Outcome', { exact: true }).selectOption('closed_lost');
+  assert.equal(await page.getByLabel('Closure Outcome', { exact: true }).count(),0,'Won is only available after legal completion');
   await page.getByLabel('Closure Summary *', { exact: true }).fill('No longer looking');
   await page.getByRole('button', { name: 'Save Inquiry Status', exact: true }).click();
   await page.waitForFunction(() => window.__commands.some(c=>c.command==='inquiry_status' && c.data.inquiry_status==='Closed' && c.data.stage==='closed_lost'));
@@ -334,6 +385,7 @@ try {
   assert.equal(await page.locator('select[name="option_id"] option').count(), 6, 'Three inside and two outside options must be available');
   await page.locator('select[name="option_id"]').selectOption('outside-2');
   await page.locator('input[name="scheduled_at"]').fill('2026-12-25T10:00');
+  await page.getByRole('dialog').getByLabel('Member *',{exact:true}).selectOption('staff-1');
   await page.getByRole('dialog').locator('select[name="status"]').selectOption('completed');
   await page.getByRole('button', { name: 'Save Appointment', exact: true }).click();
   await page.waitForFunction(() => window.__commands.some(c=>c.command==='appointment' && c.data.option_id==='outside-2'));
@@ -419,7 +471,7 @@ try {
   await page.waitForFunction(() => window.__commands.some(c=>c.command==='record_call' && c.id==='client-1' && c.data.call_status==='scheduled'));
   await page.goto(`${base}?list=1`);
   await page.setViewportSize({width:1440,height:1050});
-  await page.getByRole('heading', { name: 'All Clients', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Clients & Agents', exact: true }).waitFor();
   await page.getByRole('button', { name: 'View client Example Client',exact:true }).waitFor();
   await page.getByRole('button',{name:'View client Example Client',exact:true}).click();
   const clientPopup=page.getByRole('dialog',{name:'Client Details',exact:true});
@@ -475,7 +527,7 @@ try {
   assert.equal(await page.evaluate(()=>new URL(window.__nav,location.origin).searchParams.get('inquiry')),'converted-call-one');
   assert.deepEqual(await page.evaluate(()=>[window.__clients.length,window.__callRecords.length,window.__inquiries.length]),[1,3,3]);
   await page.getByRole('button',{name:'View call call-one',exact:true}).click();
-  await callPopup.getByRole('button',{name:'Open Inquiry',exact:true}).waitFor();
+  await callPopup.getByRole('button',{name:'Open Process',exact:true}).waitFor();
   assert.equal(await callPopup.getByRole('button',{name:'Convert to Inquiry',exact:true}).count(),0,'Converted calls retain a link instead of creating duplicate inquiries');
   await callPopup.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByRole('button',{name:'View call call-two',exact:true}).click();
@@ -679,7 +731,12 @@ try {
   assert.equal(errors.length, 0, errors.join('\n'));
   console.log('CRM browser passed: individual calls/clients, conversion, calendar, shared search, appointments, draft/selection preservation, full clearing, stale-text blocking, call linking/editing, safe option removal, history pagination, focus isolation, mobile width and no runtime errors.');
   console.log(`Synthetic UI screenshots: ${out}`);
+  }
+} catch(error) {
+  console.error(error);
+  process.exitCode=1;
 } finally {
   await browser.close();
+  server.closeAllConnections();
   server.close();
 }
