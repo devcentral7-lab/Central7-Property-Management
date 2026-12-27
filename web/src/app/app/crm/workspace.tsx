@@ -22,12 +22,15 @@ import { CrmContactDialog, CrmContactRows, ExistingInquiryPicker, type ContactRu
 import { CallFields } from "./call-fields";
 import { CrmHistory } from "./history";
 import { RecordSearch } from "./record-search";
+import { MemberField } from "./member-field";
+import { DealPanel } from "./deal-panel";
+import type { CrmCallType, CrmMember } from "@/lib/crm";
 
 const primary = "rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--brand-deep)] disabled:opacity-50";
 const secondary = "rounded-full border border-[var(--line)] bg-[var(--card)] px-4 py-2 text-sm font-semibold transition hover:bg-[var(--bg-accent)] disabled:opacity-50";
 const card = "rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 sm:p-5";
-const tabLabels: Record<CrmTab, string> = { all: "All Clients", calls: "Calls", inquiries: "Inquiries", appointments: "Appointments", closed: "Closed" };
-type SearchOptions = { options: FormOptions; complexes: { id: string; name: string }[]; creators: string[] };
+const tabLabels: Record<CrmTab, string> = { all: "Clients & Agents", calls: "Calls", inquiries: "Inquiries", appointments: "Appointments", offers: "Offers", legal: "Legal", closed: "Won / Lost" };
+type SearchOptions = { options: FormOptions; complexes: { id: string; name: string }[]; creators: string[]; members?: CrmMember[] };
 type Run = (command: CrmCommand, data: Record<string, unknown>, after?: () => void, targetId?: string) => void;
 
 function values(event: FormEvent<HTMLFormElement>) {
@@ -41,7 +44,7 @@ function Stage({ record }: { record: CrmCase }) {
   return <Pill tone={record.closed_at ? record.stage === "closed_won" ? "green" : "neutral" : "brand"}>{CRM_STAGES[record.stage]}</Pill>;
 }
 function InquiryStatusBadge({ record }: { record: CrmCase }) {
-  return record.stage === "call" ? null : <Pill tone={record.inquiry_status === "Lost" ? "red" : record.inquiry_status === "On Hold" ? "amber" : record.inquiry_status === "Closed" ? "neutral" : "green"}>{record.inquiry_status ?? "Active"}</Pill>;
+  return record.stage === "call" ? null : <Pill tone={record.stage === "closed_won" ? "green" : record.inquiry_status === "Lost" ? "red" : record.inquiry_status === "On Hold" ? "amber" : record.inquiry_status === "Closed" ? "neutral" : "green"}>{record.stage === "closed_won" ? "Won" : record.inquiry_status ?? "Active"}</Pill>;
 }
 function InquiryPriorityBadge({ record }: { record: CrmCase }) {
   return record.stage === "call" ? null : <Pill tone={record.priority === "Urgent" ? "red" : record.priority === "High" ? "amber" : "neutral"}>{record.priority ?? "Normal"} Priority</Pill>;
@@ -50,26 +53,29 @@ function CrmPropertyLink({ refNo }: { refNo: string }) {
   return <span data-crm-property-preview><PropertyLink refNo={refNo}>{refNo}</PropertyLink></span>;
 }
 function ContactSourceField({ value }: { value?: string | null }) {
-  return <Field label="Contact Source"><select name="contact_source" defaultValue={value ?? ""} className={fieldClass}>
+  return <Field label="Contact Source"><select name="contact_source" aria-label="Contact Source" defaultValue={value ?? ""} className={fieldClass}>
     <option value="">Select Platform</option>
     {CRM_CONTACT_SOURCES.map((source) => <option key={source} value={source}>{source}</option>)}
   </select></Field>;
 }
 
-export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calendar", calendarDay, today, calendarData = { events: [], truncated: false }, calendarError, initialStep, clientRows = [], callRows = [], initialContact = null, owner = "", ...searchOptions }: {
+export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calendar", calendarDay, today, calendarData = { events: [], truncated: false }, calendarError, initialStep, clientRows = [], callRows = [], initialContact = null, owner = "", workspaceMode = false, initialNewCall = false, ...searchOptions }: {
   rows: CrmCase[]; total: number; detail: CrmDetail | null; tab: CrmTab; q: string; page: number;
   view?: "calendar" | "list"; calendarDay?: string; today?: string; calendarData?: CrmCalendarData; calendarError?: string | null; initialStep?: CrmStep;
   clientRows?: CrmClient[]; callRows?: CrmCallRecord[]; initialContact?: CrmContactSelection | null; owner?: string;
+  workspaceMode?: boolean; initialNewCall?: boolean;
 } & SearchOptions) {
   const router = useRouter();
   const [now] = useState(() => new Date().toISOString());
   const todayValue = today ?? crmDay(now);
   const [calendarDate, setCalendarDate] = useState(calendarDay ?? todayValue);
-  const [newCall, setNewCall] = useState(false);
+  const [newCall, setNewCall] = useState(initialNewCall);
   const [callTime, setCallTime] = useState(crmDateInput(now));
   const [callStatus, setCallStatus] = useState("completed");
   const [callMode, setCallMode] = useState<"new" | "existing">("new");
-  const [selectedClient, setSelectedClient] = useState<Pick<CrmCase, "id" | "customer_name" | "phone" | "updated_at"> | null>(null);
+  const [callType, setCallType] = useState<CrmCallType>("direct");
+  const [selectedClient, setSelectedClient] = useState<Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type"> | null>(null);
+  const effectiveCallType = callMode === "existing" ? selectedClient?.call_type ?? "direct" : callType;
   const [refreshToken, setRefreshToken] = useState(0);
   const [contact, setContact] = useState<CrmContactSelection | null>(initialContact);
   const [pending, startTransition] = useTransition();
@@ -89,6 +95,11 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
     setCallTime(localTime);
     setCallStatus(Date.parse(crmDateIso(localTime)) > Date.now() + 60_000 ? "scheduled" : "completed");
     setCallMode(client ? "existing" : "new"); setSelectedClient(client ?? null); setContact(null); setNotice(null); setNewCall(true);
+    setCallType(client?.call_type ?? "direct");
+  }
+  function closeCall() {
+    setNewCall(false);
+    if (initialNewCall) router.replace(href({ tab: "calls", view: "list" }), { scroll: false });
   }
   const runContact: ContactRun = (command, id, data, after) => {
     setNotice(null);
@@ -104,7 +115,7 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
     });
   };
   function selectContact(selection: CrmContactSelection) { setNotice(null); setContact(selection); }
-  function openInquiry(id: string) { setContact(null); router.push(href({ client: id, tab: "inquiries", view: "list", step: "inquiry" }), { scroll: false }); }
+  function openInquiry(id: string, step: CrmStep = "inquiry") { setContact(null); router.push(href({ client: id, tab: step === "appointments" ? "appointments" : "inquiries", view: "list", step }), { scroll: false }); }
   const run: Run = (command, data, after, targetId) => {
     setNotice(null);
     startTransition(async () => {
@@ -117,6 +128,7 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
         setNotice({ error: false, text: data.call_status === "scheduled" ? "Call scheduled." : "Saved successfully.", clientId: result.data });
         after?.(); setRefreshToken((value) => value + 1);
         const nextTab = command === "inquiry_status" ? data.inquiry_status === "Closed" || data.inquiry_status === "Lost" ? "closed" : "inquiries"
+          : command === "offer" ? "offers" : command === "accept_offer" || command === "legal_note" ? "legal" : command === "mark_won" ? "closed"
           : command === "create" ? "calls" : command === "promote" || command === "inquiry" ? "inquiries"
           : command === "appointment" ? "appointments" : command === "close" ? "closed" : command === "reopen" ? "all" : tab;
         if (!(view === "calendar" && !detail && (command === "create" || command === "call"))) {
@@ -135,14 +147,14 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
   }
   return <div className="space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-4">
-      <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Client CRM</h1>
+      <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">{workspaceMode ? detail ? "Inquiry Details" : view === "calendar" ? "Calendar" : tab === "all" ? "Clients" : tabLabels[tab] : "Client CRM"}</h1>
       <button className={primary} onClick={() => openCall()}>+ Record Phone Call</button>
     </header>
-    <nav aria-label="CRM views" className="tab-scroll border-b border-[var(--line)]">
+    {!workspaceMode ? <nav aria-label="CRM views" className="tab-scroll border-b border-[var(--line)]">
       <Link href={href({ view: "calendar" })} aria-current={view === "calendar" && !detail ? "page" : undefined} className={'border-b-2 px-4 py-3 text-sm font-semibold ' + (view === "calendar" && !detail ? 'border-[var(--brand)] text-[var(--brand-deep)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]')}>Calendar</Link>
       {CRM_TABS.map((item) => <Link key={item} href={href({ tab: item, view: "list" })} aria-current={view === "list" && tab === item && !detail ? "page" : undefined}
         className={'border-b-2 px-4 py-3 text-sm font-semibold ' + (view === "list" && tab === item && !detail ? 'border-[var(--brand)] text-[var(--brand-deep)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]')}>{tabLabels[item]}</Link>)}
-    </nav>
+    </nav> : null}
     {notice ? <div role={notice.error ? "alert" : "status"} className={'flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 text-sm ' + (notice.error ? 'bg-red-50 text-[var(--danger)]' : 'bg-emerald-50 text-emerald-800')}><span>{notice.text}</span>{!notice.error && notice.clientId ? <Link className="font-semibold underline" href={href({ client: notice.clientId })}>Open inquiry →</Link> : null}</div> : null}
     {detail ? <>
       <Link href={href({ view })} className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)]">← Back to {view === "calendar" ? "Calendar" : tabLabels[tab]}</Link>
@@ -158,23 +170,24 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
       <div className="hidden grid-cols-[2fr_1.2fr_1fr_1fr] gap-4 bg-[var(--bg)]/60 px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] md:grid"><span>Inquiry / Client</span><span>Progress</span><span>Priority</span><span>Next Follow-up</span></div>
       <ul className="divide-y divide-[var(--line)]">{rows.map((record) => <li key={record.id}><Link href={href({ client: record.id, page, view: "list" })} className="grid items-center gap-3 px-5 py-4 transition hover:bg-[var(--brand)]/[0.025] md:grid-cols-[2fr_1.2fr_1fr_1fr]">
         <div className="flex items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--brand)]/7 text-sm font-bold text-[var(--brand-deep)]">{record.customer_name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span><div><p className="text-sm font-semibold">{record.title ?? "Property inquiry"}</p><p className="mt-1 text-xs text-[var(--muted)]">{record.customer_name} · {record.phone}</p><p className="mt-1 text-[10px] text-[var(--muted)]">{crmDate(record.created_at)} · {record.id.slice(0, 8)}</p></div></div>
-        <div className="flex flex-wrap items-center gap-1.5"><Stage record={record} /><InquiryStatusBadge record={record} /></div>
+        <div className="flex flex-wrap items-center gap-1.5"><Stage record={record} />{record.stage !== "closed_won" ? <InquiryStatusBadge record={record} /> : null}</div>
         <div><InquiryPriorityBadge record={record} /></div><p className="text-xs text-[var(--muted)]">{record.next_follow_up_at ? crmDate(record.next_follow_up_at) : 'No follow-up set'}</p>
       </Link></li>)}</ul></>}
       {!total ? <div className="px-5 py-16 text-center"><p className="font-semibold">No records in this view yet</p><p className="mt-2 text-sm text-[var(--muted)]">Record a call or choose another filter. Convert a completed call to start an inquiry.</p></div> : null}
       <div className="px-5 py-3"><Pager page={page} totalPages={Math.max(1, Math.ceil(total / 25))} hrefFor={(p) => href({ page: p, view: "list" })} /></div>
     </section>}
-    {contact ? <CrmContactDialog key={contact.kind + contact.id} selection={contact} pending={pending} saveError={notice?.error ? notice.text : null} run={runContact} onClose={() => setContact(null)} onInquiry={openInquiry} onRelated={(kind, clientId) => { setContact(null); router.push(href({ tab: kind, owner: clientId, view: "list" }), { scroll: false }); }} onAddCall={(client) => openCall(undefined, client)} /> : null}
-    <PopupDialog open={newCall} title="Record Phone Call" busy={pending} onClose={() => setNewCall(false)} size="lg">
+    {contact ? <CrmContactDialog key={contact.kind + contact.id} selection={contact} members={searchOptions.members ?? []} pending={pending} saveError={notice?.error ? notice.text : null} run={runContact} onClose={() => setContact(null)} onInquiry={openInquiry} onRelated={(kind, clientId) => { setContact(null); router.push(href({ tab: kind, owner: clientId, view: "list" }), { scroll: false }); }} onAddCall={(client) => openCall(undefined, client)} /> : null}
+    <PopupDialog open={newCall} title="Record Phone Call" busy={pending} onClose={closeCall} size="lg">
       <form className="space-y-4 p-5" onSubmit={(event) => {
         const data = values(event);
         if (callMode === "existing" && !selectedClient) { setNotice({ error: true, text: "Select an existing client first." }); return; }
         const payload = { ...data, called_at: crmDateIso(data.called_at) };
-        runContact("record_call", callMode === "existing" ? selectedClient!.id : null, payload, () => setNewCall(false));
+        runContact("record_call", callMode === "existing" ? selectedClient!.id : null, payload, closeCall);
       }}>
         <div className="flex rounded-xl bg-[var(--bg)] p-1">{(['new', 'existing'] as const).map((mode) => <button key={mode} type="button" disabled={pending} aria-pressed={callMode === mode} onClick={() => { setCallMode(mode); setSelectedClient(null); }} className={'flex-1 rounded-lg px-3 py-2 text-sm font-semibold ' + (callMode === mode ? 'bg-white shadow-sm' : 'text-[var(--muted)]')}>{mode === "new" ? "New Client" : "Existing Client"}</button>)}</div>
         <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
-          {callMode === "new" ? <><Field label="Customer Name *"><input name="customer_name" required maxLength={200} autoComplete="name" className={fieldClass} /></Field><Field label="Phone Number *"><input name="phone" type="tel" required maxLength={40} autoComplete="tel" className={fieldClass} /></Field><Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field><ContactSourceField /></> : <div className="sm:col-span-2"><ExistingClientPicker selected={selectedClient} onSelect={setSelectedClient} /></div>}
+          {callMode === "new" ? <Field label="Call Type *"><select name="call_type" aria-label="Call Type *" value={callType} onChange={(event) => setCallType(event.target.value as CrmCallType)} className={fieldClass}><option value="direct">Direct call</option><option value="agent">Agent call</option></select></Field> : <input type="hidden" name="call_type" value={effectiveCallType} />}
+          {callMode === "new" ? <><Field label={effectiveCallType === "agent" ? "Agent Name *" : "Customer Name *"}><input name="customer_name" required maxLength={200} autoComplete="name" className={fieldClass} /></Field><Field label={effectiveCallType === "agent" ? "Agent Phone Number *" : "Phone Number *"}><input name="phone" type="tel" required maxLength={40} autoComplete="tel" className={fieldClass} /></Field><Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field><ContactSourceField /></> : <div className="sm:col-span-2"><ExistingClientPicker selected={selectedClient} onSelect={setSelectedClient} />{selectedClient ? <p className="mt-2 text-xs text-[var(--muted)]">{effectiveCallType === "agent" ? "Agent call" : "Direct call"}</p> : null}</div>}
           {callMode === "existing" ? <><Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field><ContactSourceField />{selectedClient ? <div className="sm:col-span-2"><ExistingInquiryPicker key={selectedClient.id} clientId={selectedClient.id} /></div> : null}</> : null}
           <Field label="Call Time (Sri Lanka)"><input name="called_at" type="datetime-local" value={callTime} onChange={(event) => { setCallTime(event.target.value); if (event.target.value) setCallStatus(Date.parse(crmDateIso(event.target.value)) > Date.now() + 60_000 ? "scheduled" : "completed"); }} required className={fieldClass} /></Field>
           <Field label="Call Status"><select name="call_status" aria-label="Call Status" value={callStatus} onChange={(event) => setCallStatus(event.target.value)} className={fieldClass}><option value="completed">Completed call</option><option value="scheduled">Scheduled call</option></select></Field>
@@ -182,37 +195,39 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
           <div className="sm:col-span-2"><Field label="Call Notes"><textarea name="call_notes" rows={3} maxLength={8000} className={fieldClass} /></Field></div>
         </fieldset>
         {notice?.error ? <p role="alert" className="text-sm text-[var(--danger)]">{notice.text}</p> : null}
-        <div className="flex justify-end gap-2"><button type="button" disabled={pending} className={secondary} onClick={() => setNewCall(false)}>Cancel</button><button disabled={pending || (callMode === "existing" && !selectedClient)} className={primary}>{pending ? "Saving…" : "Save Call"}</button></div>
+        <div className="flex justify-end gap-2"><button type="button" disabled={pending} className={secondary} onClick={closeCall}>Cancel</button><button disabled={pending || (callMode === "existing" && !selectedClient)} className={primary}>{pending ? "Saving…" : "Save Call"}</button></div>
       </form>
     </PopupDialog>
   </div>;
 }
 
 function ExistingClientPicker({ selected, onSelect }: {
-  selected: Pick<CrmCase, "id" | "customer_name" | "phone" | "updated_at"> | null;
-  onSelect: (client: Pick<CrmCase, "id" | "customer_name" | "phone" | "updated_at"> | null) => void;
+  selected: Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type"> | null;
+  onSelect: (client: Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type"> | null) => void;
 }) {
   const load = useCallback(async (term: string) => {
     const result = await searchCrmClients(term);
     return result.ok ? { ok: true as const, data: { rows: result.data, hasMore: false } } : result;
   }, []);
-  return <RecordSearch label="Find Existing Client" placeholder="Type a name or phone number…" selected={selected} onSelect={onSelect}
+  return <RecordSearch label="Find Existing Client" placeholder="Type a client or agent name or phone…" selected={selected} onSelect={onSelect}
     load={load} getLabel={(client) => `${client.customer_name} ${client.phone}`} emptyLabel="No clients found." selectionLabel="client" />;
 }
 
 function ClientDetail({ detail, pending, run, saveError, initialStep, ...searchOptions }: { detail: CrmDetail; pending: boolean; run: Run; saveError: string | null; initialStep?: CrmStep } & SearchOptions) {
   const { record, options, appointments, calls } = detail;
   const closed = Boolean(record.closed_at);
-  const [section, setSection] = useState<CrmStep>(() => initialStep ?? (closed ? "closure" : record.stage === "call" ? "overview" : record.stage === "appointments" ? "appointments" : record.stage === "options" ? "options" : "inquiry"));
+  const [section, setSection] = useState<CrmStep>(() => initialStep ?? (closed ? "closure" : record.stage === "offer" ? "offer" : record.stage === "legal" ? "legal" : record.stage === "call" ? "overview" : record.stage === "appointments" ? "appointments" : record.stage === "options" ? "options" : "inquiry"));
   const offered = options.filter((option) => option.offered_at).length;
   const scheduled = appointments.filter((appointment) => appointment.status === "scheduled").length;
   const scheduledCalls = calls.filter((call) => call.status === "scheduled").length;
   const completed = appointments.filter((appointment) => appointment.status === "completed").length;
   const tabs: { id: CrmStep; label: string }[] = [
-    { id: "overview", label: "Call & Client" },
+    { id: "overview", label: record.call_type === "agent" ? "Call & Agent" : "Call & Client" },
     { id: "inquiry", label: "Requirements" },
     { id: "options", label: "Property Options" },
     { id: "appointments", label: "Appointments" },
+    { id: "offer", label: "Offer" },
+    { id: "legal", label: "Legal" },
     { id: "closure", label: "Close Inquiry" },
   ];
   return <article className="min-w-0 space-y-5">
@@ -230,11 +245,13 @@ function ClientDetail({ detail, pending, run, saveError, initialStep, ...searchO
     </nav>
     {section === "overview" ? <ClientOverview detail={detail} pending={pending} run={run} saveError={saveError} /> : null}
     <div hidden={section !== "inquiry"}><InquiryEditor record={record} calls={calls} propertyOptions={options} run={run} pending={pending} {...searchOptions} /></div>
-    {section === "options" || section === "appointments" ? <OptionsEditor detail={detail} pending={pending} run={run} saveError={saveError} mode={section} /> : null}
+    {section === "options" || section === "appointments" ? <OptionsEditor detail={detail} members={searchOptions.members ?? []} pending={pending} run={run} saveError={saveError} mode={section} onOffer={() => setSection("offer")} onInquiry={() => setSection("inquiry")} /> : null}
+    {section === "offer" || section === "legal" ? <DealPanel key={`${record.id}-${record.updated_at}`} detail={detail} mode={section} pending={pending} run={run} saveError={saveError} onStage={setSection} /> : null}
     {section === "closure" ? <section className={card}>
       <h3 className="font-display text-lg font-semibold">{closed ? "Inquiry Outcome" : "Finish this Inquiry"}</h3>
-      {closed ? <div className="mt-4 space-y-3"><div className="flex gap-2"><InquiryStatusBadge record={record} /><Stage record={record} /></div><p className="whitespace-pre-wrap text-sm">{record.closure_reason}</p><p className="text-xs text-[var(--muted)]">Closed {crmDate(record.closed_at)}. Calls, options, viewings and feedback remain in the timeline.</p></div> : <form className="mt-4 space-y-4" onSubmit={(event) => { const data = values(event); run(data.outcome === 'Lost' ? 'inquiry_status' : 'close', { stage: data.outcome === 'closed_won' ? 'closed_won' : 'closed_lost', reason: data.reason, ...(data.outcome === 'Lost' ? { inquiry_status: 'Lost' } : {}) }); }}>
-        <fieldset disabled={pending} className="space-y-4"><Field label="Final Outcome *"><select aria-label="Final Outcome" name="outcome" required defaultValue="" className={fieldClass}><option value="">Choose outcome</option><option value="closed_won">Successful · property found</option><option value="closed_lost">Closed · no longer looking</option><option value="Lost">Lost · did not proceed with us</option></select></Field><Field label="Outcome Notes *"><textarea name="reason" rows={4} required maxLength={8000} placeholder="What happened, and what was the client's final feedback?" className={fieldClass} /></Field></fieldset>
+      {closed ? <div className="mt-4 space-y-3"><div className="flex gap-2"><InquiryStatusBadge record={record} /><Stage record={record} /></div><p className="whitespace-pre-wrap text-sm">{record.closure_reason}</p><p className="text-xs text-[var(--muted)]">Closed {crmDate(record.closed_at)}. Calls, options, viewings and feedback remain in the timeline.</p></div> : <form className="mt-4 space-y-4" onSubmit={(event) => { const data = values(event); run("inquiry_status", { inquiry_status: data.outcome, stage: "closed_lost", reason: data.reason }); }}>
+        <p className="text-sm text-[var(--muted)]">For a completed sale, mark Won from the Legal tab after recording the advance.</p>
+        <fieldset disabled={pending} className="space-y-4"><Field label="Final Outcome *"><select aria-label="Final Outcome" name="outcome" required defaultValue="" className={fieldClass}><option value="">Choose outcome</option><option value="Closed">Closed · no longer looking</option><option value="Lost">Lost · did not proceed with us</option></select></Field><Field label="Outcome Notes *"><textarea name="reason" rows={4} required maxLength={8000} placeholder="Outcome and final feedback" className={fieldClass} /></Field></fieldset>
         {scheduled || scheduledCalls ? <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">There are {scheduled} scheduled viewing(s) and {scheduledCalls} scheduled call(s). Complete or cancel them before closing. <button type="button" className="font-semibold underline" onClick={() => setSection(scheduledCalls ? "overview" : "appointments")}>Review outstanding work</button></div> : <p className="text-xs text-[var(--muted)]">The inquiry will be closed. You can reopen it later without losing its history.</p>}
         <button disabled={pending || Boolean(scheduled || scheduledCalls)} className={primary}>Close Inquiry</button>
       </form>}
@@ -254,15 +271,16 @@ function ClientOverview({ detail, pending, run, saveError }: { detail: CrmDetail
     setSubmitted(false); setDialog(value);
   }
   function closeDialog() { setDialog(null); }
-  const title = dialog === "details" ? "Edit Client Details & Follow-up" : dialog === "call" ? "Log or Schedule a Follow-up Call" : "Edit Call";
+  const title = dialog === "details" ? `Edit ${record.call_type === "agent" ? "Agent" : "Client"} Details & Follow-up` : dialog === "call" ? "Log or Schedule a Follow-up Call" : "Edit Call";
   return <div className="space-y-4">
     <section className={card}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-display text-lg font-semibold">Client Details & Follow-up</h3>
-        {!closed ? <button disabled={pending} className={secondary} onClick={() => openDialog("details")}>Edit Client Details</button> : null}
+        <h3 className="font-display text-lg font-semibold">{record.call_type === "agent" ? "Agent" : "Client"} Details & Follow-up</h3>
+        {!closed ? <button disabled={pending} className={secondary} onClick={() => openDialog("details")}>Edit {record.call_type === "agent" ? "Agent" : "Client"} Details</button> : null}
       </div>
       <dl className="mt-5 grid gap-x-6 gap-y-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-        <div><dt className="text-xs text-[var(--muted)]">Customer name</dt><dd className="mt-1 break-words font-medium">{record.customer_name}</dd></div>
+        <div><dt className="text-xs text-[var(--muted)]">{record.call_type === "agent" ? "Agent name" : "Customer name"}</dt><dd className="mt-1 break-words font-medium">{record.customer_name}</dd></div>
+        <div><dt className="text-xs text-[var(--muted)]">Call type</dt><dd className="mt-1 font-medium">{record.call_type === "agent" ? "Agent call" : "Direct call"}</dd></div>
         <div><dt className="text-xs text-[var(--muted)]">Phone number</dt><dd className="mt-1 font-medium"><a className="text-[var(--brand-deep)]" href={"tel:" + record.phone.replace(/[^+\d]/g, "")}>{record.phone}</a></dd></div>
         <div><dt className="text-xs text-[var(--muted)]">Original property</dt><dd className="mt-1 font-medium">{original ? <CrmPropertyLink refNo={original.label} /> : "General inquiry"}</dd></div>
         <div><dt className="text-xs text-[var(--muted)]">Contact source</dt><dd className="mt-1 font-medium">{record.contact_source ?? "Not recorded"}</dd></div>
@@ -270,7 +288,7 @@ function ClientOverview({ detail, pending, run, saveError }: { detail: CrmDetail
       </dl>
       <dl className="mt-5 grid gap-5 border-t border-[var(--line)] pt-4 text-sm sm:grid-cols-2">
         <div><dt className="text-xs text-[var(--muted)]">Remarks</dt><dd className="mt-1 whitespace-pre-wrap break-words">{record.remarks || "No remarks recorded."}</dd></div>
-        <div><dt className="text-xs text-[var(--muted)]">Customer feedback</dt><dd className="mt-1 whitespace-pre-wrap break-words">{record.feedback || "No feedback recorded."}</dd></div>
+        <div><dt className="text-xs text-[var(--muted)]">{record.call_type === "agent" ? "Agent feedback" : "Customer feedback"}</dt><dd className="mt-1 whitespace-pre-wrap break-words">{record.feedback || "No feedback recorded."}</dd></div>
       </dl>
     </section>
     <InquiryStatusAndPriority record={record} run={run} pending={pending} saveError={saveError} />
@@ -297,12 +315,12 @@ function ClientOverview({ detail, pending, run, saveError }: { detail: CrmDetail
         else if (selectedCall) run("call_update", { ...data, call_id: selectedCall.id, called_at: crmDateIso(data.called_at), expected_call_updated_at: selectedCall.updated_at }, closeDialog);
       }}>
         {dialog === "details" ? <fieldset disabled={pending || closed} className="grid gap-4 sm:grid-cols-2">
-          <Field label="Customer Name *"><input name="customer_name" required maxLength={200} defaultValue={record.customer_name} className={fieldClass} /></Field>
+          <Field label={record.call_type === "agent" ? "Agent Name *" : "Customer Name *"}><input name="customer_name" required maxLength={200} defaultValue={record.customer_name} className={fieldClass} /></Field>
           <Field label="Phone Number *"><input name="phone" required type="tel" maxLength={40} defaultValue={record.phone} className={fieldClass} /></Field>
           <ContactSourceField value={record.contact_source} />
           <Field label="Next Follow-up (Sri Lanka)"><input name="next_follow_up_at" type="datetime-local" defaultValue={crmDateInput(record.next_follow_up_at)} className={fieldClass} /></Field>
           <Field label="Remarks"><textarea name="remarks" rows={3} maxLength={8000} defaultValue={record.remarks} className={fieldClass} /></Field>
-          <Field label="Customer Feedback"><textarea name="feedback" rows={3} maxLength={8000} defaultValue={record.feedback} className={fieldClass} /></Field>
+          <Field label={record.call_type === "agent" ? "Agent Feedback" : "Customer Feedback"}><textarea name="feedback" rows={3} maxLength={8000} defaultValue={record.feedback} className={fieldClass} /></Field>
         </fieldset> : dialog === "call" ? <fieldset disabled={pending || closed} className="grid gap-4 sm:grid-cols-2">
           <Field label="Direction"><select name="direction" className={fieldClass}><option value="outgoing">Outgoing</option><option value="incoming">Incoming</option></select></Field>
           <Field label="Call Time (Sri Lanka)"><input name="called_at" type="datetime-local" required defaultValue={crmDateInput(new Date().toISOString())} className={fieldClass} /></Field>
@@ -453,7 +471,7 @@ function InquiryStatusAndPriority({ record, run, pending, saveError }: { record:
       <h3 className="font-display text-lg font-semibold">Inquiry Status & Priority</h3>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] p-4">
-          <div><p className="mb-2 text-xs text-[var(--muted)]">Inquiry status</p><Pill tone={record.inquiry_status === "Lost" ? "red" : record.inquiry_status === "On Hold" ? "amber" : record.inquiry_status === "Closed" ? "neutral" : "green"}>{record.inquiry_status ?? "Active"}</Pill></div>
+          <div><p className="mb-2 text-xs text-[var(--muted)]">Inquiry status</p><InquiryStatusBadge record={record} /></div>
           <button disabled={pending} className={secondary} onClick={() => { setSubmitted(false); setEditing("status"); }}>Change Status</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] p-4">
@@ -476,9 +494,7 @@ function InquiryStatusEditor({ record, run, pending, onCancel, saveError }: { re
         {CRM_INQUIRY_STATUSES.map((value) => <option key={value} value={value}>{value}</option>)}
       </select></Field>
       {status === "Closed" || status === "Lost" ? <>
-        {status === "Lost" ? <input type="hidden" name="stage" value="closed_lost" /> : <Field label="Closure Outcome *"><select name="stage" aria-label="Closure Outcome" required defaultValue={record.closed_at ? record.stage : ""} className={fieldClass}>
-          <option value="">Select Outcome</option><option value="closed_won">Successful</option><option value="closed_lost">Unsuccessful / no longer looking</option>
-        </select></Field>}
+        <input type="hidden" name="stage" value="closed_lost" />
         <Field label={status === "Lost" ? "Loss Reason *" : "Closure Summary *"}><textarea name="reason" rows={3} required maxLength={8000} defaultValue={record.closed_at ? record.closure_reason : ""} className={fieldClass} /></Field>
         <p className="text-xs text-[var(--muted)]">Complete or cancel scheduled calls and resolve outstanding viewings before closing.</p>
       </> : null}
@@ -503,7 +519,7 @@ function InquiryPriorityEditor({ record, run, pending, onCancel, saveError }: { 
   </form>;
 }
 
-function OptionsEditor({ detail, pending, run, saveError, mode }: { detail: CrmDetail; pending: boolean; run: Run; saveError: string | null; mode: "options" | "appointments" }) {
+function OptionsEditor({ detail, pending, run, saveError, mode, members, onOffer, onInquiry }: { detail: CrmDetail; pending: boolean; run: Run; saveError: string | null; mode: "options" | "appointments"; members: CrmMember[]; onOffer: () => void; onInquiry: () => void }) {
   const { record, options, appointments } = detail;
   const closed = Boolean(record.closed_at);
   const offered = options.filter((o) => o.offered_at);
@@ -512,6 +528,7 @@ function OptionsEditor({ detail, pending, run, saveError, mode }: { detail: CrmD
   const [removing, setRemoving] = useState<CrmOption | null>(null);
   const inside = options.filter((o) => o.kind === "internal");
   const outside = options.filter((o) => o.kind === "outside");
+  const optionsLocked = closed || record.stage === "offer" || record.stage === "legal";
   return <div className="space-y-4">
     {mode === "options" ? <>
     <section className={card}><h3 className="font-display text-lg font-semibold">Inside Property Options ({inside.length})</h3>
@@ -519,7 +536,7 @@ function OptionsEditor({ detail, pending, run, saveError, mode }: { detail: CrmD
       <ul className="mt-3 divide-y divide-[var(--line)]">{inside.map((option) => <li key={option.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div><CrmPropertyLink refNo={option.label} />{option.match_percent !== null ? <span className="ml-2 text-xs text-[var(--brand-deep)]">{option.match_percent}% match</span> : <span className="ml-2 text-xs text-[var(--muted)]">Original / previously offered option</span>}
           <p className="mt-1 text-xs text-[var(--muted)]">{appointments.filter((a) => a.option_id === option.id && a.status === "completed").length} completed appointment(s)</p></div>
-        <div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(option.offered_at)} disabled={pending || closed} className="h-4 w-4 accent-[var(--brand)]" onChange={(e) => run("option", { option_id: option.id, offered: e.target.checked })} />Shared with Client</label>{!closed && !option.offered_at && !appointments.some((appointment) => appointment.option_id === option.id) ? <button className={secondary} disabled={pending} onClick={() => setRemoving(option)}>Remove {option.label}</button> : null}</div>
+        <div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(option.offered_at)} disabled={pending || optionsLocked} className="h-4 w-4 accent-[var(--brand)]" onChange={(e) => run("option", { option_id: option.id, offered: e.target.checked })} />{record.call_type === "agent" ? "Shared with Agent" : "Shared with Client"}</label>{!optionsLocked && !option.offered_at && !appointments.some((appointment) => appointment.option_id === option.id) ? <button className={secondary} disabled={pending} onClick={() => setRemoving(option)}>Remove {option.label}</button> : null}</div>
       </li>)}</ul>
     </section>
     <PopupDialog open={Boolean(removing)} title="Remove Property Option" busy={pending} onClose={() => setRemoving(null)}>
@@ -529,19 +546,19 @@ function OptionsEditor({ detail, pending, run, saveError, mode }: { detail: CrmD
     </PopupDialog>
     <form key={`outside-${record.updated_at}`} className={`${card} space-y-4`} onSubmit={(event) => { const data = values(event); run("outside", { count: Number(data.count), notes: data.notes }); }}>
       <h3 className="font-display text-lg font-semibold">Outside / Partner Options</h3>
-      <fieldset disabled={pending || closed} className="grid gap-4 sm:grid-cols-2">
+      <fieldset disabled={pending || optionsLocked} className="grid gap-4 sm:grid-cols-2">
         <Field label="Outside Property Count"><input type="number" name="count" min={0} max={100} step={1} required defaultValue={record.outside_count} className={fieldClass} /></Field>
         <Field label="Outside Property Notes"><textarea name="notes" rows={3} maxLength={8000} defaultValue={record.outside_notes} placeholder="Partner names, options discussed, and other details" className={fieldClass} /></Field>
       </fieldset>
-      {!closed ? <button disabled={pending} className={secondary}>Save Outside Options</button> : null}
+      {!optionsLocked ? <button disabled={pending} className={secondary}>Save Outside Options</button> : null}
     </form>
     {outside.length ? <section className={card}><h3 className="font-display text-lg font-semibold">Identify Outside Options</h3>
-      <div className="mt-3 divide-y divide-[var(--line)]">{outside.map((option) => <OutsideOption key={`${option.id}-${record.updated_at}`} option={option} pending={pending} closed={closed} run={run} />)}</div>
+      <div className="mt-3 divide-y divide-[var(--line)]">{outside.map((option) => <OutsideOption key={`${option.id}-${record.updated_at}`} option={option} pending={pending} closed={optionsLocked} run={run} />)}</div>
     </section> : null}
     </> : null}
     {mode === "appointments" ? <section className={card}>
       <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-display text-lg font-semibold">Appointments ({appointments.length})</h3>
-        {!closed ? <button disabled={pending || !offered.length} className={primary} onClick={() => { setEditing(null); setShowAppointment(true); }}>+ Record Appointment</button> : null}
+        <div className="flex flex-wrap gap-2">{!closed && record.origin === "direct_appointment" && record.stage === "appointments" ? <button disabled={pending} className={secondary} onClick={() => run("promote", {}, onInquiry)}>Move to Inquiries</button> : null}{!closed ? <button disabled={pending || !offered.length} className={primary} onClick={() => { setEditing(null); setShowAppointment(true); }}>+ Record Appointment</button> : null}</div>
       </div>
       {!offered.length && !closed ? <p className="mt-3 text-sm text-[var(--muted)]">Mark an inside option as offered or add outside options before recording an appointment.</p> : null}
       {!appointments.length ? <p className="mt-4 text-sm text-[var(--muted)]">No appointments recorded yet.</p> : null}
@@ -551,8 +568,8 @@ function OptionsEditor({ detail, pending, run, saveError, mode }: { detail: CrmD
           <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2">
             {option?.kind === "internal" ? <CrmPropertyLink refNo={option.label} /> : <span className="text-sm font-semibold">{option?.label ?? "Outside property"}</span>}
             <Pill tone={appointment.status === "completed" ? "green" : appointment.status === "scheduled" ? "amber" : "neutral"}>{appointment.status.replace("_", " ")}</Pill></div>
-            {!closed ? <button disabled={pending} className={secondary} onClick={() => { setEditing(appointment); setShowAppointment(true); }}>Update</button> : null}
-          </div><p className="mt-2 text-sm">{crmDate(appointment.scheduled_at)} · {option?.kind === "internal" ? "Inside property" : "Outside property"}</p>
+            <div className="flex gap-2">{appointment.status === "completed" && !closed && record.stage !== "legal" ? <button disabled={pending} className={primary} onClick={onOffer}>{detail.deal ? "View Offer" : "Create Offer"}</button> : null}{!closed ? <button disabled={pending} className={secondary} onClick={() => { setEditing(appointment); setShowAppointment(true); }}>Update</button> : null}</div>
+          </div><p className="mt-2 text-sm">{crmDate(appointment.scheduled_at)} · {option?.kind === "internal" ? "Inside property" : "Outside property"} · {appointment.member_name ?? "Member not recorded"}</p>
           {appointment.notes ? <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--muted)]">{appointment.notes}</p> : null}
           {appointment.feedback ? <p className="mt-2 whitespace-pre-wrap text-sm"><strong>Feedback:</strong> {appointment.feedback}</p> : null}
         </li>;
@@ -567,7 +584,8 @@ function OptionsEditor({ detail, pending, run, saveError, mode }: { detail: CrmD
             <option value="">Choose an offered option</option>{offered.filter((o) => !editing || o.id === editing.option_id).map((o) => <option key={o.id} value={o.id}>{o.kind === "outside" ? "Outside · " : "Inside · "}{o.label}</option>)}
           </select></Field>
           <Field label="Appointment Time *"><input name="scheduled_at" type="datetime-local" required defaultValue={crmDateInput(editing?.scheduled_at ?? null)} className={fieldClass} /></Field>
-          <Field label="Status"><select name="status" defaultValue={editing?.status ?? "scheduled"} className={fieldClass}>{APPOINTMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}</select></Field>
+          <MemberField members={members} value={editing?.member_id} name={editing?.member_name} />
+          <Field label="Status"><select name="status" aria-label="Status" defaultValue={editing?.status ?? "scheduled"} className={fieldClass}>{APPOINTMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}</select></Field>
           <Field label="Notes"><textarea name="notes" rows={3} defaultValue={editing?.notes} maxLength={8000} className={fieldClass} /></Field>
           <div className="sm:col-span-2"><Field label="Appointment Feedback"><textarea name="feedback" rows={3} defaultValue={editing?.feedback} maxLength={8000} className={fieldClass} /></Field></div>
         </fieldset>

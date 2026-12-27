@@ -1,6 +1,6 @@
 # Admin Client CRM
 
-The CRM lives at `/app/crm`, with an Admin-only **Client CRM** sidebar item. The
+The CRM lives at `/app/crm`, with an Admin-only **Client CRM** workspace switch and its own navigation. The
 page, server actions, database functions, and row-level policies restrict access
 to active Admins. It is separate from the legacy `inquiries` table.
 
@@ -67,14 +67,57 @@ this migration; older events cannot reconstruct values that were never recorded.
 
 ## Clients, calls and conversion
 
-- **All Clients** lists client identities. Clicking a row opens only that client's
+### Call-to-sale workflow (migration 0084)
+
+Apply `0083_crm_workspace_dashboard.sql`, then `0084_crm_call_to_sale_workflow.sql`
+after the earlier CRM migrations. Existing calls default to Direct and retain
+their details and histories; old appointments keep an unknown assigned member
+until edited. No existing client/property records are merged or removed.
+
+- **Direct call / Agent call** is selected when creating a contact and recording
+  their first call. Agent calls use the agent's name and phone instead of the
+  customer's. Further calls for an existing contact inherit that contact type.
+  Every call retains the current reference, source, direction, time, status and notes.
+- Open a completed call and choose **Book Appointment** for an accepted property,
+  or **Convert to Inquiry** to use the existing requirements/matching workflow.
+  Booking requires an Active property reference, date/time in Sri Lanka, and an
+  active Admin/User staff member. Booking links the original call and creates
+  one appointment atomically; retrying cannot duplicate the process.
+- An unsuitable direct appointment can **Move to Inquiries**. It retains its call,
+  property options and viewing history. Inquiry appointments use the same staff
+  member field. Internal appointment events still appear in property history.
+- A completed appointment can have an **Offer**, with buyer offer, seller expected
+  amount, currency (LKR/USD) and an optional settlement while negotiating. One
+  offer is tracked per process and remains attached to the chosen appointment.
+- **Record Advance & Start Legal** requires an agreed settlement, a positive
+  advance no greater than that settlement, and its payment date/time. The accepted
+  offer is retained as the process enters Legal.
+- Legal notes are dated, attributed, append-only entries, with pages of 25. Admins
+  can add notes in a popup and read earlier notes; existing notes cannot be edited
+  or deleted through the application or authenticated database access.
+- **Mark Sale Won** is available in Legal, requires completion notes and no
+  outstanding scheduled calls/viewings, and closes the process as Won. Older
+  closure commands cannot bypass the accepted-offer/advance requirement. A lost
+  agreement uses **Mark Lost** with a reason. Reopening restores Offer/Legal and
+  preserves all amounts and notes.
+
+Offers and Legal have dedicated sidebar views. All new records and commands
+remain Admin-only. Legal history is loaded on demand, without polling or realtime
+subscriptions. The new schema is additive; it does not change listing statuses.
+
+Validation: `node scripts/tests/crm.sale-workflow.integration.mjs [pglite-module]`
+and `CRM_SALE_WORKFLOW_SMOKE=1 node scripts/tests/crm.browser.mjs [playwright-module]`.
+Both use synthetic data; the browser test exercises Direct/Agent recording,
+direct appointments, offers, advance payments, legal history and Won/Lost.
+
+- **Clients & Agents** lists contact identities. Clicking a row opens only that contact's
   details in a popup. Edit opens the client form; **Record Call** preselects that
   client. **View Calls** and **View Inquiries** open lists filtered by client ID.
 - **Calls** lists every individual call, including scheduled, completed, cancelled,
   and already converted calls. Clicking a row opens only that call's details.
   Completed, unlinked calls offer **Convert to Inquiry**. Conversion accepts an
   inquiry title and opens its requirements; the original call remains in Calls.
-  A linked call offers **Open Inquiry**. Retrying conversion returns the same
+  A linked call offers **Open Process**. Retrying conversion returns the same
   inquiry, rather than creating another one. Scheduled calls must first be completed.
   **Link to Existing Inquiry** attaches a recorded call to an open inquiry belonging
   to the same client. The recording form also offers an optional inquiry selector

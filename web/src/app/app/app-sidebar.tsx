@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
+import { isCrmWorkspacePath } from "@/lib/workspace-navigation";
 import { usePendingNavigation } from "./navigation-pending";
 import { SIDEBAR_COOKIE } from "./sidebar-cookie";
 
@@ -25,6 +26,8 @@ export type SidebarNavItem = {
     | "activity"
     | "queue"
     | "finance"
+    | "phone"
+    | "calendar"
     | "account";
   match?: "exact" | "prefix";
 };
@@ -33,6 +36,8 @@ export type SidebarNavItem = {
 const filledIcons = new Set<SidebarNavItem["icon"]>(["ikman"]);
 
 const icons: Record<SidebarNavItem["icon"], ReactNode> = {
+  phone: <path strokeLinecap="round" strokeLinejoin="round" d="M8 3H5a2 2 0 0 0-2 2c0 8.8 7.2 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 2a12 12 0 0 1-6-6l2-2-2-5Z" />,
+  calendar: <path strokeLinecap="round" strokeLinejoin="round" d="M7 3v4m10-4v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" />,
   home: (
     <path
       strokeLinecap="round"
@@ -148,6 +153,11 @@ function isActive(
   item: SidebarNavItem,
 ) {
   const { path, params } = hrefParts(item.href);
+  if (path === "/app/crm") {
+    const view = searchParams.get("view");
+    if (!params.size && ((view && view !== "dashboard") || searchParams.has("tab") || searchParams.has("inquiry") || searchParams.has("call") || searchParams.has("client"))) return false;
+    if (!params.has("new") && params.has("tab") && searchParams.has("new")) return false;
+  }
 
   if (item.match === "exact") {
     if (pathname !== path) return false;
@@ -178,19 +188,20 @@ function isActive(
 
 type Props = {
   items: SidebarNavItem[];
+  crmItems?: SidebarNavItem[];
   displayName: string;
   role: string;
   signOutAction: () => Promise<void>;
   initialCollapsed?: boolean;
 };
 
-function Brand({ compact = false }: { compact?: boolean }) {
+function Brand({ compact = false, crm = false }: { compact?: boolean; crm?: boolean }) {
   if (compact) {
     return (
       <Link
-        href="/app"
-        aria-label="Central7 Pulse home"
-        title="Central7 Pulse"
+        href={crm ? "/app/crm" : "/app"}
+        aria-label={crm ? "Central7 CRM home" : "Central7 Pulse home"}
+        title={crm ? "Central7 CRM" : "Central7 Pulse"}
         className="shrink-0"
       >
         <BrandLogo size={36} />
@@ -201,13 +212,46 @@ function Brand({ compact = false }: { compact?: boolean }) {
     <>
       <BrandLogo size={36} />
       <Link
-        href="/app"
+        href={crm ? "/app/crm" : "/app"}
         className="truncate whitespace-nowrap font-display text-lg font-semibold tracking-tight text-white"
       >
-        Central7 Pulse
+        {crm ? "Central7 CRM" : "Central7 Pulse"}
       </Link>
     </>
   );
+}
+
+function WorkspaceSwitcher({ crm, compact = false }: { crm: boolean; compact?: boolean }) {
+  if (compact) return <Link prefetch={false} href={crm ? "/app" : "/app/crm"}
+    title={crm ? "Switch to Property Management" : "Switch to Client CRM"}
+    aria-label={crm ? "Switch to Property Management" : "Switch to Client CRM"}
+    className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] text-white/80 transition hover:border-[var(--brand)]/60 hover:bg-[var(--brand)]/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]">
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16l-4-4M20 17H4l4 4" /></svg>
+  </Link>;
+  const workspaces = [
+    { href: "/app", label: "Property Management", icon: "folder" as const, active: !crm },
+    { href: "/app/crm", label: "Client CRM", icon: "users" as const, active: crm },
+  ];
+  return <div role="group" aria-label="Switch workspace">
+    <p className="mb-2.5 px-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/40">Your workspace</p>
+    <div className="space-y-1 rounded-2xl border border-white/[0.08] bg-black/15 p-1.5">
+      {workspaces.map((workspace) => <Link key={workspace.href} href={workspace.href} prefetch={false}
+        aria-label={workspace.label} aria-current={workspace.active ? "true" : undefined}
+        className={`group flex min-h-12 items-center gap-2.5 rounded-xl border px-2.5 py-2.5 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] ${workspace.active
+          ? "border-white/10 bg-white/[0.08] text-white shadow-sm"
+          : "border-transparent text-white/55 hover:bg-white/[0.04] hover:text-white"}`}>
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${workspace.active ? "bg-[var(--brand)] text-white shadow-sm" : "bg-white/[0.05] text-white/50 group-hover:text-white/80"}`}>
+          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4">{icons[workspace.icon]}</svg>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[11px] font-semibold leading-snug">{workspace.label}</span>
+          {workspace.active ? <span className="mt-0.5 block text-[10px] font-medium text-white/40">Current workspace</span> : null}
+        </span>
+        {workspace.active ? <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5 shrink-0 text-white/70"><path strokeLinecap="round" strokeLinejoin="round" d="m3.5 8 3 3 6-6" /></svg>
+          : <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-3.5 w-3.5 shrink-0 text-white/25 transition group-hover:translate-x-0.5 group-hover:text-white/70"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8h10m-4-4 4 4-4 4" /></svg>}
+      </Link>)}
+    </div>
+  </div>;
 }
 
 function NavPanel({
@@ -234,6 +278,7 @@ function NavPanel({
               href={item.href}
               prefetch={false}
               title={collapsed ? item.label : undefined}
+              aria-current={active ? "page" : undefined}
               aria-label={collapsed ? item.label : undefined}
               className={`flex items-center gap-3 rounded-lg py-2.5 text-sm font-medium whitespace-nowrap transition ${
                 collapsed ? "justify-center px-0" : "px-3"
@@ -359,6 +404,8 @@ function SidebarInner(props: Props) {
   const pendingUrl = usePendingNavigation();
   const pathname = pendingUrl?.pathname ?? currentPath;
   const searchParams = pendingUrl?.searchParams ?? currentParams;
+  const crm = Boolean(props.crmItems && isCrmWorkspacePath(pathname));
+  const panelProps = { ...props, items: crm ? props.crmItems! : props.items };
   const routeKey = `${pathname}?${searchParams.toString()}`;
   const [openAt, setOpenAt] = useState<string | null>(null);
   const open = openAt === routeKey;
@@ -413,10 +460,10 @@ function SidebarInner(props: Props) {
           }`}
         >
           {collapsed ? (
-            <Brand compact />
+            <Brand compact crm={crm} />
           ) : (
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <Brand />
+              <Brand crm={crm} />
             </div>
           )}
           <CollapseToggle
@@ -424,8 +471,9 @@ function SidebarInner(props: Props) {
             onToggle={() => setCollapsed((c) => !c)}
           />
         </div>
+        {props.crmItems ? <div className={collapsed ? "border-b border-white/10 py-3" : "border-b border-white/10 px-4 py-4"}><WorkspaceSwitcher crm={crm} compact={collapsed} /></div> : null}
         <NavPanel
-          {...props}
+          {...panelProps}
           pathname={pathname}
           searchParams={searchParams}
           collapsed={collapsed}
@@ -434,8 +482,9 @@ function SidebarInner(props: Props) {
 
       <header className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-[var(--sidebar)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white lg:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Brand />
+          <Brand crm={crm} />
         </div>
+        {props.crmItems ? <div className="ml-auto"><WorkspaceSwitcher crm={crm} compact /></div> : null}
         <button
           type="button"
           aria-label="Open menu"
@@ -472,7 +521,7 @@ function SidebarInner(props: Props) {
           >
             <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))]">
               <div className="flex min-w-0 items-center gap-3">
-                <Brand />
+                <Brand crm={crm} />
               </div>
               <button
                 type="button"
@@ -492,8 +541,9 @@ function SidebarInner(props: Props) {
                 </svg>
               </button>
             </div>
+            {props.crmItems ? <div className="border-b border-white/10 px-4 py-4"><WorkspaceSwitcher crm={crm} /></div> : null}
             <NavPanel
-              {...props}
+              {...panelProps}
               pathname={pathname}
               searchParams={searchParams}
             />

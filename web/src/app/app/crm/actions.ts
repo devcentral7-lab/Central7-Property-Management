@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import type { CrmDashboardData } from "@/lib/crm-dashboard";
+import { CRM_CALL_TYPES, type CrmDeal, type CrmLegalNote, type CrmMember } from "@/lib/crm";
 import {
   APPOINTMENT_STATUSES, CRM_CALL_STATUSES, CRM_CONTACT_SOURCES, CRM_INQUIRY_STATUSES, CRM_PRIORITIES, CRM_TAB_STAGES, crmMonth, crmWeek, shiftCrmDay, validCrmDay, hasCrmRequirements, normalizeCrmFilters, crmPhoneKey,
   type CrmCalendarData, type CrmCalendarEvent, type CrmCase, type CrmCommand, type CrmDetail, type CrmMatch, type CrmResult, type CrmTab,
@@ -10,15 +12,44 @@ import {
 } from "@/lib/crm";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COMMANDS: CrmCommand[] = ["create", "details", "promote", "inquiry", "inquiry_status", "inquiry_priority", "call", "call_update", "outside", "option", "remove_option", "appointment", "close", "reopen"];
+const COMMANDS: CrmCommand[] = ["create", "details", "promote", "inquiry", "inquiry_status", "inquiry_priority", "call", "call_update", "outside", "option", "remove_option", "appointment", "close", "reopen", "offer", "accept_offer", "legal_note", "mark_won"];
 
 async function requireAdmin() {
   const profile = await requireProfile();
   if (profile.role !== "Admin") throw new Error("Only Admin can access CRM");
   return profile;
 }
+
+export async function getCrmDashboard(): Promise<CrmResult<CrmDashboardData>> {
+  try {
+    await requireAdmin();
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("crm_dashboard_summary");
+    if (error) throw error;
+    if (!data) throw new Error("Could not load CRM dashboard");
+    return { ok: true, data: data as CrmDashboardData };
+  } catch (error) { return { ok: false, error: message(error) }; }
+}
+export async function getCrmMembers(): Promise<CrmMember[]> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("profiles").select("id, display_name").eq("active", true).in("role", ["Admin", "User"]).order("display_name").limit(250);
+  if (error) throw error;
+  return data ?? [];
+}
+export async function getCrmLegalNotes(caseId: string, page = 0): Promise<CrmResult<{ rows: CrmLegalNote[]; hasMore: boolean }>> {
+  try {
+    await requireAdmin();
+    if (!UUID.test(caseId) || !Number.isInteger(page) || page < 0 || page > 10000) throw new Error("Invalid legal history request");
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("crm_legal_notes").select("id, note, actor_name, created_at").eq("case_id", caseId).order("created_at", { ascending: false }).order("id").range(page * 25, page * 25 + 25);
+    if (error) throw error;
+    return { ok: true, data: { rows: (data ?? []).slice(0, 25), hasMore: (data?.length ?? 0) > 25 } };
+  } catch (error) { return { ok: false, error: message(error) }; }
+}
 function message(error: unknown): string {
   const raw = error && typeof error === "object" && "message" in error ? String(error.message) : "Could not save CRM changes";
+  if (/crm_deals|crm_legal_notes|call_type|member_id|member_name/i.test(raw)) return "CRM sale workflow setup is pending. Apply database migration 0084_crm_call_to_sale_workflow.sql.";
   if (/phone_key|crm_client_events\.details|crm_calls\.updated_at/i.test(raw)) return "CRM update is pending. Apply database migration 0072_crm_audit_fixes.sql.";
   if (/crm_clients|crm_contact_mutate|client_id.*schema cache/i.test(raw)) return "Client and call setup is pending. Apply database migration 0070_crm_clients_and_calls.sql.";
   if (/crm_calls\.status|call_status.*schema cache/i.test(raw)) return "Calendar setup is pending. Apply database migration 0069_crm_calendar_calls.sql.";
@@ -64,9 +95,10 @@ export async function getCrmDetail(id: string): Promise<CrmDetail> {
     supabase.from("crm_appointments").select("*").eq("case_id", id).order("scheduled_at", { ascending: false }),
     supabase.from("crm_calls").select("*").eq("case_id", id).order("called_at", { ascending: false }),
     supabase.from("crm_events").select("id, action, note, details, actor_name, occurred_at").eq("case_id", id).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(50),
+    supabase.from("crm_deals").select("*").eq("case_id", id).maybeSingle(),
   ]);
   for (const result of results) if (result.error) throw new Error(message(result.error));
-  return { record: results[0].data, options: results[1].data, appointments: results[2].data, calls: results[3].data, events: results[4].data } as CrmDetail;
+  return { record: results[0].data, options: results[1].data, appointments: results[2].data, calls: results[3].data, events: results[4].data, deal: results[5].data as CrmDeal | null } as CrmDetail;
 }
 
 export async function listCrmClients(q: string, page: number) {
@@ -156,7 +188,7 @@ export async function getCrmHistory(scope: "client" | "call" | "inquiry", id: st
 export async function mutateCrmContact(command: CrmContactCommand, id: string | null, input: Record<string, unknown>): Promise<CrmResult<CrmContactSaved>> {
   try {
     await requireAdmin();
-    if (!["record_call", "client_details", "convert_call", "update_call", "link_call"].includes(command)) throw new Error("Invalid client or call action");
+    if (!["record_call", "client_details", "convert_call", "update_call", "link_call", "book_appointment"].includes(command)) throw new Error("Invalid client or call action");
     if ((command !== "record_call" || id !== null) && (!id || !UUID.test(id))) throw new Error("Invalid client or call");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid CRM data");
     const data = { ...input };
@@ -178,6 +210,12 @@ export async function mutateCrmContact(command: CrmContactCommand, id: string | 
       data.contact_source = source || null;
     }
     if (data.case_id && (typeof data.case_id !== "string" || !UUID.test(data.case_id))) throw new Error("Choose a valid inquiry");
+    if (data.call_type !== undefined && !CRM_CALL_TYPES.includes(data.call_type as typeof CRM_CALL_TYPES[number])) throw new Error("Choose Direct call or Agent call");
+    if (command === "book_appointment") {
+      if (!/^C7-\d+$/.test(String(data.ref_no ?? "").trim().toUpperCase()) || !UUID.test(String(data.member_id ?? "")) || !Number.isFinite(Date.parse(String(data.scheduled_at ?? "")))) throw new Error("Choose a property, appointment date and time, and member");
+      data.ref_no = String(data.ref_no).trim().toUpperCase();
+      textField(data, "notes");
+    }
     if (command === "link_call" && !data.case_id) throw new Error("Choose an existing inquiry");
     if (command === "record_call" || command === "update_call" && data.called_at) {
       if (!(command === "record_call" ? ["scheduled", "completed"] : CRM_CALL_STATUSES).includes(String(data.call_status) as typeof CRM_CALL_STATUSES[number]) || !["incoming", "outgoing"].includes(String(data.direction))) throw new Error("Choose a call direction and status");
@@ -193,6 +231,7 @@ export async function mutateCrmContact(command: CrmContactCommand, id: string | 
     const { data: saved, error } = await supabase.rpc("crm_contact_mutate", { p_action: command, p_id: id, p_data: data });
     if (error) throw error;
     revalidatePath("/app/crm");
+    if (command === "book_appointment") revalidatePath("/app/properties", "layout");
     return { ok: true, data: saved as CrmContactSaved };
   } catch (error) { return { ok: false, error: message(error) }; }
 }
@@ -209,13 +248,13 @@ export async function previewCrmMatches(input: unknown): Promise<CrmResult<CrmMa
   } catch (error) { return { ok: false, error: message(error) }; }
 }
 
-export async function searchCrmClients(term: string): Promise<CrmResult<Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at">[]>> {
+export async function searchCrmClients(term: string): Promise<CrmResult<Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type">[]>> {
   try {
     await requireAdmin();
     const query = term.replace(/[^\p{L}\p{N} +@.-]/gu, " ").trim().slice(0, 100);
     if (!query) return { ok: true, data: [] };
     const supabase = await createClient();
-    const { data, error } = await supabase.from("crm_clients").select("id, customer_name, phone, updated_at")
+    const { data, error } = await supabase.from("crm_clients").select("id, customer_name, phone, updated_at, call_type")
       .or(contactSearch(query)).order("updated_at", { ascending: false }).limit(10);
     if (error) throw error;
     return { ok: true, data: data ?? [] };
@@ -259,7 +298,7 @@ export async function mutateCrm(command: CrmCommand, caseId: string | null, inpu
     if (command !== "create" && (!caseId || !UUID.test(caseId))) throw new Error("Invalid client record");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid CRM data");
     const data = { ...input };
-    for (const key of ["notes", "remarks", "feedback", "reason", "description", "call_notes"]) textField(data, key);
+    for (const key of ["notes", "note", "remarks", "feedback", "reason", "description", "call_notes"]) textField(data, key);
     for (const key of ["option_id", "id", "call_id"]) if (data[key] && (typeof data[key] !== "string" || !UUID.test(data[key] as string))) throw new Error("Invalid CRM option or appointment");
     for (const key of ["next_follow_up_at", "called_at", "scheduled_at", "expected_updated_at", "expected_call_updated_at"]) {
       textField(data, key, 50);
@@ -308,9 +347,21 @@ export async function mutateCrm(command: CrmCommand, caseId: string | null, inpu
       if (!data.option_id || typeof data.offered !== "boolean") throw new Error("Choose a property option");
     }
     if (command === "appointment") {
-      if (!data.option_id || !data.scheduled_at) throw new Error("Choose a property option and appointment time");
+      if (!data.option_id || !Number.isFinite(Date.parse(String(data.scheduled_at ?? ""))) || !UUID.test(String(data.member_id ?? ""))) throw new Error("Choose a property option, appointment date and time, and member");
       if (!APPOINTMENT_STATUSES.includes(data.status as typeof APPOINTMENT_STATUSES[number])) throw new Error("Choose an appointment status");
     }
+    if (command === "offer") {
+      if (!UUID.test(String(data.appointment_id ?? "")) || !["LKR", "USD"].includes(String(data.currency))) throw new Error("Choose an appointment and currency");
+      for (const key of ["buyer_offer", "seller_expected", "settled_amount"]) {
+        if (key === "settled_amount" && !data[key]) continue;
+        if (!Number.isFinite(Number(data[key])) || Number(data[key]) <= 0) throw new Error("Enter valid positive offer amounts");
+      }
+    }
+    if (command === "accept_offer") {
+      if (![data.settled_amount, data.advance_amount].every((value) => Number.isFinite(Number(value)) && Number(value) > 0) || Number(data.advance_amount) > Number(data.settled_amount) || !Number.isFinite(Date.parse(String(data.advance_paid_at)))) throw new Error("Enter settlement, advance paid and payment date");
+    }
+    if (command === "legal_note" && !String(data.note ?? "").trim()) throw new Error("Enter a legal note");
+    if (command === "mark_won" && !String(data.reason ?? "").trim()) throw new Error("Add sale completion notes");
     if (command === "call" && !["incoming", "outgoing"].includes(String(data.direction))) throw new Error("Choose a call direction");
     if ((command === "create" || command === "call" || command === "call_update") && data.call_status !== undefined && !CRM_CALL_STATUSES.includes(data.call_status as typeof CRM_CALL_STATUSES[number])) throw new Error("Choose a valid call status");
     if ((command === "create" || command === "call") && data.call_status === "cancelled") throw new Error("Choose scheduled or completed for a new call");
