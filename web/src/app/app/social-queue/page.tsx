@@ -23,7 +23,7 @@ type QueueProperty = {
 } | null;
 
 const SELECT =
-  "id, ref_no, approved_action, approved_by, approved_at, completed_at, requested_platforms, platform_dates, comment, property:properties(opportunity_type, property_type, city, status)";
+  "id, ref_no, approved_action, approved_by, approved_at, completed_at, completed_by, requested_platforms, platform_dates, comment, property:properties(opportunity_type, property_type, city, status)";
 
 const STATUS_OPTIONS = [
   "Publish",
@@ -210,15 +210,19 @@ export default async function SocialQueuePage({
                   <span className="inline-flex flex-col items-start gap-0.5 text-left">
                     {row.approved_at || row.approved_by ? (
                       <span>
-                        Approved by -{" "}
-                        <span className="font-semibold text-[var(--ink)]">Keerthie or Sherden</span>
+                        {row.approved_by === "System (automatic routing)" ? "Automatically routed" : (
+                          <>
+                            Approved by -{" "}
+                            <span className="font-semibold text-[var(--ink)]">{row.approved_by || "Not recorded"}</span>
+                          </>
+                        )}
                         {row.approved_at ? ` · ${formatDateTime(row.approved_at)}` : ""}
                       </span>
                     ) : null}
-                    {row.approved_by ? (
+                    {row.completed_at ? (
                       <span>
                         Published by{" "}
-                        <span className="font-semibold text-[var(--ink)]">{row.approved_by}</span>
+                        <span className="font-semibold text-[var(--ink)]">{row.completed_by || "Not recorded"}</span>
                       </span>
                     ) : null}
                     {row.completed_at ? (

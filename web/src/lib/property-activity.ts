@@ -5,6 +5,7 @@ import {
 } from "@/lib/property-field-diff";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { comparePropertyHistory } from "@/lib/property-history-order";
 
 export type PropertyActivityEvent = {
   id: string;
@@ -41,6 +42,8 @@ function auditActionLabel(
 ): string {
   const platform = detailPlatform(details);
   switch (action) {
+    case "auto_queue":
+      return "Sent directly to social media queue";
     case "approve":
       return "Approved for Publishing";
     case "decline":
@@ -146,13 +149,6 @@ function auditComment(
   return null;
 }
 
-/** Lower = older when timestamps match (Listing created is the first record). */
-function timelineTieBreak(action: string): number {
-  if (action === "Listing created") return 0;
-  if (action === "Queued for Publishing") return 1;
-  return 2;
-}
-
 export async function loadPropertyActivity(refNo: string): Promise<PropertyActivityEvent[]> {
   const supabase = await createClient();
   const admin = createAdminClient();
@@ -161,7 +157,7 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
     .select("id, occurred_at, category, action, actor_name, summary, details")
     .in("category", ["queue", "property"])
     .eq("subject_label", refNo);
-  const [{ data: events }, { data: normalAudits }, { data: crmAudits }] = await Promise.all([
+  const [{ data: events }, { data: normalAudits }, { data: creationAudits }, { data: crmAudits }] = await Promise.all([
     supabase
       .from("property_status_events")
       .select("id, occurred_at, actor_name, action, comment, requested_platforms, resolved_by")
@@ -173,8 +169,12 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
       .not("action", "ilike", "crm\\_%")
       .not("action", "like", "status:%")
       .neq("action", "data_change_done")
+      .neq("action", "create")
       .order("occurred_at", { ascending: false })
       .limit(TIMELINE_LIMIT),
+    // Keep the origin visible even after it falls outside the recent-event limit.
+    auditQuery().eq("category", "property").eq("action", "create")
+      .order("occurred_at", { ascending: true }).limit(1),
     auditQuery()
       .ilike("action", "crm\\_%")
       .order("occurred_at", { ascending: false })
@@ -201,7 +201,7 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
   });
 
   const auditRows: PropertyActivityEvent[] = [];
-  for (const a of [...(normalAudits ?? []), ...(crmAudits ?? [])]) {
+  for (const a of [...(normalAudits ?? []), ...(crmAudits ?? []), ...(creationAudits ?? [])]) {
     // Already covered by property_status_events (+ Done by on Data Change).
     if (a.category === "property" && String(a.action).startsWith("status:")) continue;
     if (a.action === "data_change_done") continue;
@@ -222,13 +222,11 @@ export async function loadPropertyActivity(refNo: string): Promise<PropertyActiv
   }
 
   const counts = { normal: 0, crm: 0 };
-  return [...statusRows, ...auditRows]
-    .sort((a, b) => {
-      const time =
-        new Date(b.occurred_at ?? 0).getTime() - new Date(a.occurred_at ?? 0).getTime();
-      if (time !== 0) return time;
-      return timelineTieBreak(b.action) - timelineTieBreak(a.action);
-    })
+  const creation = auditRows.find((event) => event.action === "Listing created");
+  const recent = [...statusRows, ...auditRows]
+    .filter((event) => event.action !== "Listing created")
+    .sort(comparePropertyHistory)
     // A busy CRM timeline must not push normal property history out of its tab.
-    .filter((event) => counts[event.history_kind]++ < TIMELINE_LIMIT);
+    .filter((event) => counts[event.history_kind]++ < TIMELINE_LIMIT - (event.history_kind === "normal" && creation ? 1 : 0));
+  return creation ? [...recent, creation] : recent;
 }

@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useFormStatus } from "react-dom";
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import {
   createPropertyForAttachmentUpload,
   extractPropertyFromParagraph,
@@ -24,6 +23,7 @@ import { PropertyDocumentAttachments } from "@/components/property-document-atta
 import type { QueuedPropertyDocument } from "@/lib/property-documents";
 import { uploadPropertyDocument } from "@/lib/upload-property-document";
 import { isImageMime } from "@/lib/drive/constants";
+import { getApartmentComplexAmenities } from "@/app/app/properties/complex-actions";
 
 export type ComplexOption = { id: string; name: string };
 
@@ -46,6 +46,8 @@ const EMPTY: PropertyFormValues = {
   floor_area_sqft: "",
   bedrooms: "",
   bathrooms: "",
+  common_bathrooms: "",
+  attached_bathrooms: "",
   number_of_floors: "",
   parking_spaces: "",
   age_years: "",
@@ -71,7 +73,7 @@ function splitList(value: string | undefined): string[] {
   return (value ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 }
 
-const INTEGER_FIELDS = new Set(["bedrooms", "bathrooms", "number_of_floors", "parking_spaces", "apartment_floor"]);
+const INTEGER_FIELDS = new Set(["bedrooms", "bathrooms", "common_bathrooms", "attached_bathrooms", "number_of_floors", "parking_spaces", "apartment_floor"]);
 const DECIMAL_FIELDS = new Set(["land_size_perch", "floor_area_sqft", "age_years", "built_up_area"]);
 const PHONE_FIELDS = new Set(["contact_phone_1", "contact_phone_2"]);
 
@@ -158,6 +160,13 @@ function PropertyFormInner({
   const [savedRef, setSavedRef] = useState<string | null>(null);
   const savedProperty = useRef<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [outdatedPage, setOutdatedPage] = useState(false);
+  const [submitting, startSave] = useTransition();
+  const [loadingComplex, setLoadingComplex] = useState(false);
+  const [complexError, setComplexError] = useState<string | null>(null);
+  const complexRequest = useRef(0);
+  const inheritedAmenities = useRef<{ checks: string[]; extras: string[] }>({ checks: [], extras: [] });
+  const complexAmenityCache = useRef(new Map<string, string[]>());
   const [imageProgress, setImageProgress] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [values, setValues] = useState<PropertyFormValues>(() => ({
@@ -194,6 +203,7 @@ function PropertyFormInner({
 
   useEffect(
     () => () => {
+      complexRequest.current++;
       if (aiHighlightTimer.current) clearTimeout(aiHighlightTimer.current);
     },
     [],
@@ -202,6 +212,10 @@ function PropertyFormInner({
   const propertyType = values.property_type;
   const isLand = propertyType === "Land";
   const isApartment = propertyType === "Apartment";
+  const hasBathroomBreakdown = values.common_bathrooms !== "" || values.attached_bathrooms !== "";
+  const apartmentBathroomsTotal = hasBathroomBreakdown
+    ? String(Number(values.common_bathrooms || 0) + Number(values.attached_bathrooms || 0))
+    : values.bathrooms;
   const isCommercial = propertyType === "Commercial Property";
   const isHouseLike = propertyType === "House";
   const furnishable = FURNISHABLE_TYPES.includes(propertyType);
@@ -218,6 +232,7 @@ function PropertyFormInner({
   }
 
   function setField(name: string, value: string) {
+    if (name === "amenities") inheritedAmenities.current.extras = [];
     clearAiHighlight(name);
     setValues((prev) => ({ ...prev, [name]: value }));
   }
@@ -243,6 +258,8 @@ function PropertyFormInner({
       floor_area_sqft: "",
       bedrooms: "",
       bathrooms: "",
+      common_bathrooms: "",
+      attached_bathrooms: "",
       number_of_floors: "",
       parking_spaces: "",
       age_years: "",
@@ -261,9 +278,56 @@ function PropertyFormInner({
   }
 
   function onPropertyTypeChange(nextType: string) {
+    void onComplexChange("");
     if (nextType === "Land") clearAmenityChecks();
     clearAiHighlight("property_type");
     setValues((prev) => ({ ...prev, ...typeReset(nextType) }));
+  }
+
+  async function onComplexChange(id: string) {
+    const request = ++complexRequest.current;
+    const previous = inheritedAmenities.current;
+    const baseChecks = { ...amenityChecks };
+    for (const name of previous.checks) baseChecks[name] = false;
+    const baseExtras = splitList(values.amenities).filter((name) => !previous.extras.includes(name));
+    inheritedAmenities.current = { checks: [], extras: [] };
+    setAmenityChecks(baseChecks);
+    clearAiHighlight("apartment_complex_id");
+    setValues((prev) => ({ ...prev, apartment_complex_id: id, amenities: baseExtras.join(", ") }));
+    setComplexError(null);
+    setLoadingComplex(Boolean(id));
+    if (!id) return;
+    try {
+      let amenities = complexAmenityCache.current.get(id);
+      if (!amenities) {
+        const result = await getApartmentComplexAmenities(id);
+        if (!result.ok) throw new Error(result.error);
+        amenities = result.data;
+        complexAmenityCache.current.set(id, amenities);
+      }
+      if (request !== complexRequest.current) return;
+      const listed = new Map(options.amenities.map((name) => [name.trim().toLowerCase(), name]));
+      const checks: string[] = [];
+      const extras: string[] = [];
+      const knownExtras = new Set(baseExtras.map((name) => name.toLowerCase()));
+      for (const amenity of amenities) {
+        const name = listed.get(amenity.toLowerCase());
+        if (name) {
+          if (!baseChecks[name]) checks.push(name);
+          baseChecks[name] = true;
+        } else if (!knownExtras.has(amenity.toLowerCase())) {
+          extras.push(amenity);
+          knownExtras.add(amenity.toLowerCase());
+        }
+      }
+      inheritedAmenities.current = { checks, extras };
+      setAmenityChecks(baseChecks);
+      setValues((prev) => ({ ...prev, amenities: [...baseExtras, ...extras].join(", ") }));
+    } catch (error) {
+      if (request === complexRequest.current) setComplexError(error instanceof Error ? error.message : "Could not load complex amenities.");
+    } finally {
+      if (request === complexRequest.current) setLoadingComplex(false);
+    }
   }
 
   function runExtract() {
@@ -317,6 +381,10 @@ function PropertyFormInner({
         for (const [k, v] of Object.entries(fields)) {
           if (v && k !== "amenities") next[k] = cleanField(k, v);
         }
+        if (next.property_type === "Apartment" && (fields.bathrooms || fields.common_bathrooms || fields.attached_bathrooms)) {
+          next.common_bathrooms = fields.common_bathrooms ?? "";
+          next.attached_bathrooms = fields.attached_bathrooms ?? "";
+        }
         if (extras.length && next.property_type !== "Land") {
           next.amenities = [...new Set([...splitList(next.amenities), ...extras])].join(", ");
         }
@@ -335,7 +403,22 @@ function PropertyFormInner({
     });
   }
 
+  function showSaveFailure(error: unknown) {
+    if (unstable_isUnrecognizedActionError(error)) {
+      setOutdatedPage(true);
+      setSaveError(savedProperty.current
+        ? `Property ${savedProperty.current} is already saved, but this page is out of date. Open the saved property to upload the remaining files.`
+        : "This form is out of date. Copy your unsaved details, then reload the page and attach your files again before saving.");
+      return;
+    }
+    const message = error instanceof Error ? error.message : "Save failed. Please try again.";
+    setSaveError(savedProperty.current
+      ? `Property ${savedProperty.current} is saved. Some files could not upload: ${message} Retry to upload the remaining files.`
+      : message);
+  }
+
   async function formAction(formData: FormData) {
+    if (outdatedPage || loadingComplex || complexError) return;
     setSaveError(null);
     setPriceError(false);
     const firstImage = imageFiles.find((file) => isImageMime(file.type) && file.size > 0);
@@ -350,9 +433,13 @@ function PropertyFormInner({
       return;
     }
     if (mode === "edit") {
-      const result = await updateProperty(formData);
-      if (result && !result.ok) setSaveError(result.error);
-      else if (mode === "edit") onSaved?.();
+      try {
+        const result = await updateProperty(formData);
+        if (result && !result.ok) setSaveError(result.error);
+        else onSaved?.();
+      } catch (error) {
+        showSaveFailure(error);
+      }
       return;
     }
     setSavingImages(true);
@@ -392,10 +479,7 @@ function PropertyFormInner({
       router.push(`/app/properties/${finalRef}`);
       router.refresh();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Upload failed. Please try again.";
-      setSaveError(savedProperty.current
-        ? `Property ${savedProperty.current} is saved. Some files could not upload: ${message} Retry to upload the remaining files.`
-        : message);
+      showSaveFailure(error);
     } finally {
       setSavingImages(false);
       setImageProgress(null);
@@ -485,8 +569,14 @@ function PropertyFormInner({
         </section>
       ) : null}
 
-      <form action={formAction} className="space-y-5 sm:space-y-6">
-        <fieldset disabled={Boolean(savedRef) || savingImages} className="min-w-0 space-y-5 sm:space-y-6">
+      {/* Explicit submission keeps a failed action from resetting the draft. */}
+      <form method="post" onSubmit={(event) => {
+        event.preventDefault();
+        if (submitting || outdatedPage) return;
+        const data = new FormData(event.currentTarget);
+        startSave(() => formAction(data));
+      }} className="space-y-5 sm:space-y-6">
+        <fieldset disabled={Boolean(savedRef) || savingImages || submitting} className="min-w-0 space-y-5 sm:space-y-6">
         {mode === "edit" && refNo ? (
           <input type="hidden" name="ref_no" value={refNo} />
         ) : null}
@@ -724,13 +814,16 @@ function PropertyFormInner({
               <Field label="Apartment Complex">
                 <SearchSelect
                   name="apartment_complex_id"
+                  aria-label="Apartment Complex"
                   value={values.apartment_complex_id ?? ""}
-                  onChange={(id) => setField("apartment_complex_id", id)}
+                  onChange={(id) => { void onComplexChange(id); }}
                   options={complexes.map((c) => ({ value: c.id, label: c.name }))}
                   placeholder="Select Complex"
                   emptyLabel="No complexes found"
                   className={fieldClass("apartment_complex_id")}
                 />
+                {loadingComplex ? <p role="status" className="mt-2 text-xs text-[var(--muted)]">Loading complex amenities…</p> : null}
+                {complexError ? <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{complexError} <button type="button" className="font-semibold underline" onClick={() => { void onComplexChange(values.apartment_complex_id); }}>Retry</button></p> : null}
               </Field>
               <Field label="Floor">
                 <input {...bindNumber("apartment_floor")} />
@@ -745,9 +838,16 @@ function PropertyFormInner({
               <Field label="Number of Rooms">
                 <input {...bindNumber("bedrooms")} />
               </Field>
-              <Field label="Number of Bathrooms">
-                <input {...bindNumber("bathrooms")} />
+              <Field label="Number of Common Bathrooms">
+                <input {...bindNumber("common_bathrooms")} />
               </Field>
+              <Field label="Number of Attached Bathrooms">
+                <input {...bindNumber("attached_bathrooms")} />
+              </Field>
+              <input type="hidden" name="bathrooms" value={apartmentBathroomsTotal} />
+              {apartmentBathroomsTotal !== "" ? <p className="self-end pb-2 text-xs text-[var(--muted)]">
+                {hasBathroomBreakdown ? `Total bathrooms: ${apartmentBathroomsTotal}` : `Recorded total: ${apartmentBathroomsTotal}. Bathroom breakdown not specified.`}
+              </p> : null}
               <Field label="Dedicated Parking Slots">
                 <input {...bindNumber("parking_spaces")} />
               </Field>
@@ -874,7 +974,7 @@ function PropertyFormInner({
           className={`grid items-stretch gap-5 sm:gap-6 ${isLand ? "" : "xl:grid-cols-2"}`}
         >
           {!isLand ? (
-          <fieldset disabled={Boolean(savedRef) || savingImages} className="min-w-0">
+          <fieldset disabled={Boolean(savedRef) || savingImages || submitting || loadingComplex} className="min-w-0">
           <FormSection step={5} title="Amenities">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {options.amenities.map((a) => (
@@ -885,6 +985,7 @@ function PropertyFormInner({
                   checked={Boolean(amenityChecks[a])}
                   highlighted={Boolean(aiFilled.amenity_checks && amenityChecks[a])}
                   onChange={(e) => {
+                    inheritedAmenities.current.checks = inheritedAmenities.current.checks.filter((name) => name !== a);
                     clearAiHighlight("amenity_checks");
                     setAmenityChecks((prev) => ({
                       ...prev,
@@ -907,7 +1008,7 @@ function PropertyFormInner({
           </FormSection>
           </fieldset>
           ) : null}
-          <fieldset disabled={Boolean(savedRef) || savingImages}
+          <fieldset disabled={Boolean(savedRef) || savingImages || submitting}
             className="flex min-w-0 flex-col">
           <FormSection
             step={isLand ? 5 : 6}
@@ -992,21 +1093,30 @@ function PropertyFormInner({
         </div>
         {mode === "create" ? (
           <div className="grid items-stretch gap-5 sm:gap-6 xl:grid-cols-2">
-            <PropertyImageAttachments files={imageFiles} configured={driveConfigured} disabled={savingImages}
+            <PropertyImageAttachments files={imageFiles} configured={driveConfigured} disabled={savingImages || submitting}
               requireImage={!hasUploadedImage}
               onChange={setImageFiles} onPreparing={setPreparingImages} />
-            <PropertyDocumentAttachments files={documentFiles} configured={documentsConfigured} disabled={savingImages}
+            <PropertyDocumentAttachments files={documentFiles} configured={documentsConfigured} disabled={savingImages || submitting}
               onChange={setDocumentFiles} onPreparing={setPreparingDocuments} />
           </div>
         ) : null}
         {imageProgress ? <p role="status" className="text-sm font-medium text-[var(--brand)]">{imageProgress}</p> : null}
-        {saveError ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-[var(--danger)]">{saveError}</p> : null}
+        {saveError ? <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-[var(--danger)]">
+          <p>{saveError}</p>
+          {outdatedPage && !savedRef ? <button type="button" className="mt-2 font-semibold underline" onClick={() => setConfirm({
+            title: "Reload This Form?",
+            body: "Copy your unsaved details first. Reloading clears this form and its selected files.",
+            confirmLabel: "Reload page",
+            onConfirm: () => window.location.reload(),
+          })}>Reload latest version</button> : null}
+        </div> : null}
         {savedRef && !savingImages ? (
           <a href={`/app/properties/${savedRef}`} className="inline-block text-sm font-semibold text-[var(--brand)] hover:underline">Open Saved Property {savedRef}</a>
         ) : null}
         <div className="sticky bottom-3 z-10 flex gap-3">
           {onReset && !savedRef ? (
             <ResetButton
+              pending={submitting}
               onClick={() =>
                 setConfirm({
                   title: "Reset The Form?",
@@ -1018,7 +1128,7 @@ function PropertyFormInner({
               }
             />
           ) : null}
-          <SubmitButton disabled={preparingImages || preparingDocuments || savingImages || mode === "create" && !hasUploadedImage && !imageFiles.some((file) => isImageMime(file.type) && file.size > 0)} label={savedRef ? "Retry file upload" : mode === "edit" ? "Save changes" : "Save listing"} />
+          <SubmitButton pending={submitting} disabled={outdatedPage || loadingComplex || Boolean(complexError) || preparingImages || preparingDocuments || savingImages || mode === "create" && !hasUploadedImage && !imageFiles.some((file) => isImageMime(file.type) && file.size > 0)} label={savedRef ? "Retry file upload" : mode === "edit" ? "Save changes" : "Save listing"} />
         </div>
       </form>
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
@@ -1283,8 +1393,7 @@ function CheckChip({
   );
 }
 
-function SubmitButton({ label, disabled = false }: { label: string; disabled?: boolean }) {
-  const { pending } = useFormStatus();
+function SubmitButton({ label, disabled = false, pending }: { label: string; disabled?: boolean; pending: boolean }) {
   return (
     <button
       type="submit"
@@ -1296,8 +1405,7 @@ function SubmitButton({ label, disabled = false }: { label: string; disabled?: b
   );
 }
 
-function ResetButton({ onClick }: { onClick: () => void }) {
-  const { pending } = useFormStatus();
+function ResetButton({ onClick, pending }: { onClick: () => void; pending: boolean }) {
   return (
     <button
       type="button"

@@ -38,10 +38,10 @@ export const SOCIAL_MEDIA_PLATFORMS = [
   "LPW",
   "Facebook",
   "Instagram",
+  "Website",
 ] as const;
 export const STATUS_CHANGE_OPTIONS = [
   "Republish",
-  "Drop",
   "Lost",
   "Closed",
   "Data Change",

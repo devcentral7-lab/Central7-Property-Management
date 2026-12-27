@@ -172,6 +172,8 @@ export async function loadPropertyPdfData(
   add("Furnishing", p.furnished);
   add("Bedrooms", p.bedrooms, pick("bedrooms", p.bedrooms));
   add("Bathrooms", p.bathrooms, pick("bathrooms", p.bathrooms));
+  add("Common bathrooms", attrs.common_bathrooms, isApartment && has(attrs.common_bathrooms));
+  add("Attached bathrooms", attrs.attached_bathrooms, isApartment && has(attrs.attached_bathrooms));
   add("Floor", p.apartment_floor, pick("apartment_floor", p.apartment_floor));
   add("Floors", p.number_of_floors, pick("number_of_floors", p.number_of_floors));
   add("Parking", p.parking_spaces, pick("parking_spaces", p.parking_spaces));

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { resolveDataChange, startDataChangeTask } from "@/app/app/activity/actions";
+import { resolveDataChange } from "@/app/app/activity/actions";
+import { DATA_CHANGE_EDIT_REQUIRED } from "@/lib/data-change-readiness";
 import { REQUEST_TASK_LABELS, REQUEST_TASK_STATUSES, REQUEST_TASK_STYLES, type RequestTaskStatus } from "@/lib/request-task-shared";
 import {
   SocialQueueStatusBadge,
@@ -24,6 +25,7 @@ export function DataChangeActions({
   note,
   queueStatus,
   taskStatus,
+  hasSavedEdit,
 }: {
   id: string;
   resolvedAt: string | null;
@@ -33,27 +35,17 @@ export function DataChangeActions({
   /** Status of the social media queue item this request created or approved, if any. */
   queueStatus: SocialQueueStatus | null;
   taskStatus?: string | null;
+  hasSavedEdit: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [platformChoices, setPlatformChoices] = useState<string[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
-  const [started, setStarted] = useState(false);
-  const inProgress = started || taskStatus === "in_progress";
-
-  function startTask() {
-    setError(null);
-    startTransition(async () => {
-      try {
-        const result = await startDataChangeTask(id);
-        if (!result.ok) setError(result.error);
-        else setStarted(true);
-      } catch { setError("Could not start this task. Please try again."); }
-    });
-  }
+  const inProgress = taskStatus === "in_progress";
 
   function markDone(platforms?: string[]) {
+    if (!hasSavedEdit) return;
     setError(null);
     startTransition(async () => {
       try {
@@ -96,7 +88,6 @@ export function DataChangeActions({
       <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${REQUEST_TASK_STYLES[inProgress ? "in_progress" : "pending"]}`}>
         {inProgress ? "In progress" : "Pending"}
       </span>
-      {!inProgress ? <button type="button" disabled={pending} onClick={startTask} className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-semibold hover:bg-[var(--bg-accent)] disabled:opacity-60">{pending ? "Saving…" : "Start task"}</button> : null}
       {platformChoices ? (
         <fieldset className="max-w-72 space-y-2 rounded-xl border border-[var(--line)] bg-[var(--bg-accent)]/40 p-2.5">
           <legend className="px-1 text-[11px] font-semibold text-[var(--ink)]">
@@ -121,7 +112,7 @@ export function DataChangeActions({
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              disabled={pending || !picked.length}
+              disabled={pending || !hasSavedEdit || !picked.length}
               onClick={() => markDone(picked)}
               className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-deep)] disabled:opacity-60"
             >
@@ -129,7 +120,7 @@ export function DataChangeActions({
             </button>
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || !hasSavedEdit}
               onClick={() => markDone([])}
               className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--bg-accent)] disabled:opacity-60"
             >
@@ -140,7 +131,7 @@ export function DataChangeActions({
       ) : (
         <button
           type="button"
-          disabled={pending}
+          disabled={pending || !hasSavedEdit}
           onClick={() => markDone()}
           title="Mark done after updating the listing. If it's posted on social media, it goes to the social media queue."
           className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-deep)] disabled:opacity-60"
@@ -148,7 +139,8 @@ export function DataChangeActions({
           {pending ? "Saving…" : "Mark as done"}
         </button>
       )}
-      {error ? <p className="text-xs font-medium text-[var(--danger)]">{error}</p> : null}
+      {!hasSavedEdit ? <p className="max-w-72 text-xs text-[var(--muted)]">{DATA_CHANGE_EDIT_REQUIRED}</p> : null}
+      {error ? <p role="alert" className="text-xs font-medium text-[var(--danger)]">{error}</p> : null}
     </div>
   );
 }

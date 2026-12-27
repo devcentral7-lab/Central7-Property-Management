@@ -70,7 +70,7 @@ export function RefSearch() {
   const showPanel = open && q.length > 0;
 
   return (
-    <div ref={boxRef} className="relative sm:hidden">
+    <div ref={boxRef} className="relative">
       <form
         role="search"
         onSubmit={(e) => {

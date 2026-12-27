@@ -1077,9 +1077,9 @@ export function AdminDashboard({
         </Suspense>
       </div>
 
-      {salesSection}
-
       <RefSearch />
+
+      {salesSection}
 
       <DashboardTabs initialView={view} stats={stats} visuals={visuals} />
     </div>
