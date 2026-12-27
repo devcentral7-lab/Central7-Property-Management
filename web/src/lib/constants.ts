@@ -104,13 +104,7 @@ export function isSocialMediaManager(role: StaffRole): boolean {
   return role === "Social Media Manager";
 }
 
-/** Paths a Social Media Manager may open (queue, dashboard, profile, listing view). */
+/** Exactly three staff pages; prefixes and property deep links are not allowed. */
 export function socialManagerPathAllowed(pathname: string): boolean {
-  if (pathname === "/app" || pathname === "/app/") return true;
-  if (pathname.startsWith("/app/social-queue")) return true;
-  if (pathname === "/app/my-requests" || pathname === "/app/my-requests/") return true;
-  if (pathname.startsWith("/app/account")) return true;
-  // Property detail / modal view from the queue (not list, add, or edit).
-  if (/^\/app\/properties\/[^/]+\/?$/.test(pathname)) return true;
-  return false;
+  return ["/app", "/app/social-queue", "/app/account"].includes(pathname.replace(/\/+$/, ""));
 }

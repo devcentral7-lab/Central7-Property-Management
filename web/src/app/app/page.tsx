@@ -18,7 +18,7 @@ export default async function AppHomePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const profile = await requireProfile();
+  const profile = await requireProfile({ allowSocialManager: true });
   const sp = await searchParams;
   const first = (v: string | string[] | undefined) =>
     Array.isArray(v) ? v[0] : v;

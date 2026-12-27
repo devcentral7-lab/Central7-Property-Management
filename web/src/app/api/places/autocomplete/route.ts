@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 /** Staff-only Places Autocomplete proxy; always restricted to Sri Lanka. */
 export async function GET(req: NextRequest) {
   const profile = await getOptionalProfile();
+  if (profile?.role === "Social Media Manager") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   if (!profile) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

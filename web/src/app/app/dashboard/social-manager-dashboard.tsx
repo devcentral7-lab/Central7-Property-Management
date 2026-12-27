@@ -106,10 +106,10 @@ export function SocialManagerDashboard({
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[var(--brand-deep)]">
-            Welcome Back, {name}
+            Social Media Dashboard
           </h1>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Social media queue activity for {data.rangeLabel}.
+            Welcome back, {name}. Queue activity for {data.rangeLabel}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

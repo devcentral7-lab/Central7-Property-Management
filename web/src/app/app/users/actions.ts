@@ -365,7 +365,7 @@ export async function changePassword(
   formData: FormData,
 ): Promise<ChangePasswordResult> {
   try {
-    await requireProfile();
+    await requireProfile({ allowSocialManager: true });
   } catch {
     return { ok: false, error: "Sign in required." };
   }

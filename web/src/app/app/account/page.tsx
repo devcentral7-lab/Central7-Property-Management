@@ -44,7 +44,7 @@ function DetailRow({ icon, label, children }: { icon: IconName; label: string; c
 }
 
 export default async function AccountPage() {
-  const profile = await requireProfile();
+  const profile = await requireProfile({ allowSocialManager: true });
   const supabase = await createClient();
   const {
     data: { user },
@@ -89,7 +89,7 @@ export default async function AccountPage() {
               {isAdmin
                 ? "Administrator · full access"
                 : profile.role === "Social Media Manager"
-                  ? "Social media queue & activity only"
+                  ? "Dashboard, social media queue and profile"
                   : "Staff member"}
             </p>
 

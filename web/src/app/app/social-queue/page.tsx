@@ -22,8 +22,21 @@ type QueueProperty = {
   status: string | null;
 } | null;
 
-const SELECT =
-  "id, ref_no, approved_action, approved_by, approved_at, completed_at, completed_by, requested_platforms, platform_dates, comment, property:properties(opportunity_type, property_type, city, status)";
+const QUEUE_SELECT = "id, ref_no, approved_action, approved_by, approved_at, completed_at, completed_by, requested_platforms, platform_dates, comment";
+const SELECT = `${QUEUE_SELECT}, property:properties(opportunity_type, property_type, city, status)`;
+type QueueRow = {
+  id: string;
+  ref_no: string;
+  approved_action: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  completed_at: string | null;
+  completed_by: string | null;
+  requested_platforms: string[] | null;
+  platform_dates: PlatformDates | null;
+  comment: string | null;
+  property?: QueueProperty | Exclude<QueueProperty, null>[];
+};
 
 const STATUS_OPTIONS = [
   "Publish",
@@ -61,7 +74,7 @@ export default async function SocialQueuePage({
 }: {
   searchParams: SearchParams;
 }) {
-  const profile = await requireProfile();
+  const profile = await requireProfile({ allowSocialManager: true });
   if (!(await canAccessSocialQueue(profile))) {
     redirect("/app");
   }
@@ -72,6 +85,8 @@ export default async function SocialQueuePage({
   const requestedStatus = one(sp.status);
   const status = STATUS_OPTIONS.includes(requestedStatus) ? requestedStatus : "";
   const supabase = await createClient();
+  const socialManager = profile.role === "Social Media Manager";
+  const select = socialManager ? QUEUE_SELECT : SELECT;
 
   const statusMatch = status ? { approved_action: status } : {};
   const page = pageFromParam(sp.page);
@@ -84,7 +99,7 @@ export default async function SocialQueuePage({
     tab === "published"
       ? await supabase
           .from("social_media_queue")
-          .select(SELECT, { count: "exact" })
+          .select(select, { count: "exact" })
           .not("approved_at", "is", null)
           .not("completed_at", "is", null)
           .match(statusMatch)
@@ -92,7 +107,7 @@ export default async function SocialQueuePage({
           .range(from, to)
       : await supabase
           .from("social_media_queue")
-          .select(SELECT, { count: "exact" })
+          .select(select, { count: "exact" })
           .not("approved_at", "is", null)
           .is("completed_at", null)
           .match(statusMatch)
@@ -126,7 +141,16 @@ export default async function SocialQueuePage({
     },
   ];
 
-  const rows = data ?? [];
+  const rows = (data ?? []) as unknown as QueueRow[];
+  const summaries = new Map<string, QueueProperty>();
+  if (socialManager && rows.length) {
+    // This view exposes only queue-card summary fields, without property access.
+    const result = await supabase.from("social_queue_listing_summaries")
+      .select("ref_no, opportunity_type, property_type, city, status")
+      .in("ref_no", rows.map((row) => row.ref_no));
+    if (result.error) return <p className="text-[var(--danger)]">Could not load queue listings. Please refresh.</p>;
+    for (const summary of result.data ?? []) summaries.set(summary.ref_no, summary);
+  }
 
   return (
     <div>
@@ -183,9 +207,9 @@ export default async function SocialQueuePage({
 
       <ul className="mt-3 space-y-3">
         {rows.map((row) => {
-          const property = (Array.isArray(row.property)
+          const property = ((Array.isArray(row.property)
             ? row.property[0]
-            : row.property) as QueueProperty;
+            : row.property) as QueueProperty | undefined) ?? summaries.get(row.ref_no) ?? null;
           const platforms = (row.requested_platforms ?? []) as string[];
           const dates = (row.platform_dates ?? {}) as PlatformDates;
           const summary = [
@@ -233,7 +257,7 @@ export default async function SocialQueuePage({
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-base font-semibold">
-                    <PropertyLink refNo={row.ref_no}>{row.ref_no}</PropertyLink>
+                    {socialManager ? row.ref_no : <PropertyLink refNo={row.ref_no}>{row.ref_no}</PropertyLink>}
                   </span>
                   {row.approved_action ? (
                     <span
