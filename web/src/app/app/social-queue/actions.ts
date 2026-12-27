@@ -20,7 +20,7 @@ async function requireAdmin() {
 
 /** Admins plus anyone on the social media queue allow-list. */
 async function requireQueueOperator() {
-  const profile = await requireProfile();
+  const profile = await requireProfile({ allowSocialManager: true });
   if (!(await canAccessSocialQueue(profile))) {
     throw new Error("You don't have access to the social media queue");
   }

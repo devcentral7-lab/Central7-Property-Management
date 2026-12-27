@@ -18,7 +18,7 @@ export default async function AppLayout({
 }) {
   let profile;
   try {
-    profile = await requireProfile();
+    profile = await requireProfile({ allowSocialManager: true });
   } catch {
     redirect("/auth/continue");
   }
@@ -28,7 +28,7 @@ export default async function AppLayout({
   const [cookieStore, socialAccess, cities] = await Promise.all([
     cookies(),
     isAdmin || isSocialManager ? true : canAccessSocialQueue(profile),
-    loadCities(),
+    isSocialManager ? Promise.resolve([]) : loadCities(),
   ]);
   const sidebarCollapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === "collapsed";
   const socialOk = isAdmin || isSocialManager || socialAccess;
@@ -46,7 +46,6 @@ export default async function AppLayout({
   const nav: SidebarNavItem[] = isSocialManager
     ? [
         { href: "/app", label: "My Dashboard", icon: "home", match: "exact" },
-        { href: "/app/my-requests", label: "My Requests", icon: "activity" },
         {
           href: "/app/social-queue",
           label: "Social Media Queue",
@@ -123,7 +122,7 @@ export default async function AppLayout({
             </div>
           </div>
         </NavigationPendingProvider>
-        {modal}
+        {isSocialManager ? null : modal}
       </PropertyModalProvider>
     </CitiesProvider>
   );

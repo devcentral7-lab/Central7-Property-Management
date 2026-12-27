@@ -46,9 +46,14 @@ export const getSessionActor = cache(async (): Promise<SessionActor> => {
   return { kind: "none" };
 });
 
-export async function requireProfile(): Promise<Profile> {
+export async function requireProfile(
+  { allowSocialManager = false }: { allowSocialManager?: boolean } = {},
+): Promise<Profile> {
   const actor = await getSessionActor();
   if (actor.kind !== "staff") throw new Error("Unauthorized");
+  if (actor.profile.role === "Social Media Manager" && !allowSocialManager) {
+    throw new Error("This role can only access its dashboard, social media queue and profile.");
+  }
   return actor.profile;
 }
 

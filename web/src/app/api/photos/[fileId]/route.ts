@@ -29,6 +29,7 @@ export async function GET(
     }
 
     const profile = await getOptionalProfile();
+    if (profile?.role === "Social Media Manager") return new NextResponse("Forbidden", { status: 403 });
     // Guests only get images on Active listings; staff can download any attachment.
     const imagesOnly = !profile;
     const refNo = await resolvePhotoRef(fileId, imagesOnly);
