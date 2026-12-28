@@ -69,7 +69,7 @@ async function searchResponse(kind,term,data){
  (window.__searchCompleted??=[]).push({kind,term});
  return behavior.error?{ok:false,error:'Test search failed.'}:{ok:true,data};
 }
-export async function searchCrmClients(term){return searchResponse('client',term,window.__clients.filter(c=>term.trim()&&(c.customer_name+' '+c.phone).toLowerCase().includes(term.toLowerCase())).slice(0,10));}
+export async function searchCrmClients(term,callType){return searchResponse('client',term,window.__clients.filter(c=>(!callType||(c.call_type??'direct')===callType)&&term.trim()&&(c.customer_name+' '+c.phone).toLowerCase().includes(term.toLowerCase())).slice(0,10));}
 ` + mocks.actions.slice(clientSearchEnd);
 const inquirySearchStart=mocks.actions.indexOf('export async function searchCrmInquiries(');
 const inquirySearchEnd=mocks.actions.indexOf('export async function getCrmHistory(',inquirySearchStart);
@@ -177,7 +177,10 @@ try {
   page.on('dialog', (dialog) => { dialogs.push(dialog.type()); return dialog.accept(); });
   page.on('pageerror', (error) => { errors.push(error.message); console.error('Browser error:', error.message); });
   const base = `http://127.0.0.1:${server.address().port}/app/crm`;
-  if (process.env.CRM_SALE_WORKFLOW_SMOKE === '1') {
+  if (process.env.CRM_CALL_FORM_SMOKE === '1') {
+    const {runCallFormBrowser}=await import('./crm.call-form.browser.mjs');
+    await runCallFormBrowser({page,base,out,errors});
+  } else if (process.env.CRM_SALE_WORKFLOW_SMOKE === '1') {
     const {runSaleWorkflowBrowser}=await import('./crm.sale-workflow.browser.mjs');
     await runSaleWorkflowBrowser({page,base,out,errors});
   } else if (process.env.CRM_WORKSPACE_SMOKE === '1') {
@@ -457,15 +460,14 @@ try {
   await page.getByRole('button', { name: 'day', exact: true }).click();
   await page.getByLabel('Calendar date', { exact: true }).fill('2027-01-05');
   await page.getByRole('button', { name: 'Add call on 2027-01-05 at 10:30', exact: true }).click();
-  assert.equal(await page.getByRole('dialog').getByLabel('Call Status', { exact: true }).inputValue(), 'scheduled');
+  assert.equal(await page.getByRole('dialog').locator('select[name="call_status"],select[name="direction"]').count(),0);
   await page.getByRole('dialog').locator('input[name="customer_name"]').fill('Calendar Caller');
   await page.getByRole('dialog').locator('input[name="phone"]').fill('0777654321');
   await page.getByRole('button', { name: 'Save Call', exact: true }).click();
   await page.waitForFunction(() => window.__commands.some(c=>c.command==='record_call' && c.data.called_at==='2027-01-05T05:00:00.000Z' && c.data.call_status==='scheduled'));
   await page.getByRole('button', { name: /Calendar Caller.*10:30/ }).waitFor();
   await page.getByRole('button', { name: 'Add call on 2027-01-05 at 11:00', exact: true }).click();
-  await page.getByRole('button', { name: 'Existing Client', exact: true }).click();
-  await page.getByLabel('Find Existing Client', { exact: true }).fill('Example');
+  await page.getByLabel('Customer Name *', { exact: true }).fill('Example');
   await page.getByRole('option', { name: 'Example Client 0771234567', exact: true }).click();
   await page.getByRole('button', { name: 'Save Call', exact: true }).click();
   await page.waitForFunction(() => window.__commands.some(c=>c.command==='record_call' && c.id==='client-1' && c.data.call_status==='scheduled'));
@@ -498,9 +500,9 @@ try {
   await page.getByRole('button',{name:'View client Updated Client',exact:true}).click();
   await clientPopup.getByRole('button',{name:'+ Record Call',exact:true}).click();
   const addClientCall=page.getByRole('dialog',{name:'Record Phone Call',exact:true});
-  assert.equal(await addClientCall.getByRole('button',{name:'Existing Client',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await addClientCall.getByLabel('Customer Name *',{exact:true}).inputValue(),'Updated Client');
+  assert.equal(await addClientCall.getByLabel('Phone Number *',{exact:true}).inputValue(),'0771234567');
   await addClientCall.getByLabel('Call Time (Sri Lanka)',{exact:true}).fill('2026-12-23T15:00');
-  await addClientCall.getByLabel('Call Status',{exact:true}).selectOption('completed');
   await addClientCall.getByRole('button',{name:'Save Call',exact:true}).click();
   await addClientCall.waitFor({state:'hidden'});
   assert.deepEqual(await page.evaluate(()=>[window.__clients.length,window.__callRecords.length,window.__inquiries.length]),[1,4,2],'Adding a client call creates neither another client nor an inquiry');
@@ -657,8 +659,7 @@ try {
   await page.goto(`${base}?list=1`);
   await page.getByRole('button',{name:'+ Record Phone Call',exact:true}).click();
   const searchPopup=page.getByRole('dialog',{name:'Record Phone Call',exact:true});
-  await searchPopup.getByRole('button',{name:'Existing Client',exact:true}).click();
-  const clientSearch=searchPopup.getByRole('combobox',{name:'Find Existing Client',exact:true});
+  const clientSearch=searchPopup.getByRole('combobox',{name:'Customer Name *',exact:true});
   assert.equal(await page.evaluate(()=>window.__searchReads?.length??0),0,'Blank client search sends no request');
   await page.evaluate(()=>{window.__searchBehavior={'client:E':{delay:400}};});
   await clientSearch.fill('E');
@@ -670,7 +671,8 @@ try {
   await clientSearch.fill('077123');
   await searchPopup.getByRole('option',{name:'Example Client 0771234567',exact:true}).waitFor();
   await clientSearch.press('ArrowDown');await clientSearch.press('Enter');
-  assert.equal(await clientSearch.inputValue(),'Example Client 0771234567');
+  assert.equal(await clientSearch.inputValue(),'Example Client');
+  assert.equal(await searchPopup.getByLabel('Phone Number *',{exact:true}).inputValue(),'0771234567');
   const inquirySearch=searchPopup.getByRole('combobox',{name:'Find Existing Inquiry',exact:true});
   await page.evaluate(()=>{window.__searchBehavior['inquiry:Apartment']={delay:650};});
   await inquirySearch.fill('Apartment');
@@ -688,7 +690,8 @@ try {
   await searchPopup.getByRole('option',{name:'Apartment inquiry',exact:true}).click();
   await clientSearch.fill('Nobody');
   assert.equal(await searchPopup.locator('input[name="case_id"]').count(),0,'Changing client removes the previous inquiry link');
-  assert.equal(await searchPopup.getByRole('button',{name:'Save Call',exact:true}).isDisabled(),true);
+  assert.equal(await searchPopup.getByLabel('Phone Number *',{exact:true}).inputValue(),'','Editing a selected name clears its phone');
+  assert.equal(await searchPopup.getByRole('button',{name:'Save Call',exact:true}).isDisabled(),false,'An unmatched name can create a new contact');
   await page.evaluate(()=>{window.__searchBehavior['client:Example']={error:true};});
   await clientSearch.fill('Example');
   await searchPopup.getByRole('alert').getByText('Test search failed.',{exact:true}).waitFor();

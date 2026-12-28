@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { CrmDashboardData } from "@/lib/crm-dashboard";
-import { CRM_CALL_TYPES, type CrmDeal, type CrmLegalNote, type CrmMember } from "@/lib/crm";
+import { CRM_CALL_TYPES, type CrmCallType, type CrmContactSuggestion, type CrmDeal, type CrmLegalNote, type CrmMember } from "@/lib/crm";
 import {
   APPOINTMENT_STATUSES, CRM_CALL_STATUSES, CRM_CONTACT_SOURCES, CRM_INQUIRY_STATUSES, CRM_PRIORITIES, CRM_TAB_STAGES, crmMonth, crmWeek, shiftCrmDay, validCrmDay, hasCrmRequirements, normalizeCrmFilters, crmPhoneKey,
   type CrmCalendarData, type CrmCalendarEvent, type CrmCase, type CrmCommand, type CrmDetail, type CrmMatch, type CrmResult, type CrmTab,
@@ -49,6 +49,7 @@ export async function getCrmLegalNotes(caseId: string, page = 0): Promise<CrmRes
 }
 function message(error: unknown): string {
   const raw = error && typeof error === "object" && "message" in error ? String(error.message) : "Could not save CRM changes";
+  if (raw.includes("Choose Existing Client")) return "This phone number already belongs to an existing contact. Use that contact's record.";
   if (/crm_deals|crm_legal_notes|call_type|member_id|member_name/i.test(raw)) return "CRM sale workflow setup is pending. Apply database migration 0084_crm_call_to_sale_workflow.sql.";
   if (/phone_key|crm_client_events\.details|crm_calls\.updated_at/i.test(raw)) return "CRM update is pending. Apply database migration 0072_crm_audit_fixes.sql.";
   if (/crm_clients|crm_contact_mutate|client_id.*schema cache/i.test(raw)) return "Client and call setup is pending. Apply database migration 0070_crm_clients_and_calls.sql.";
@@ -248,14 +249,16 @@ export async function previewCrmMatches(input: unknown): Promise<CrmResult<CrmMa
   } catch (error) { return { ok: false, error: message(error) }; }
 }
 
-export async function searchCrmClients(term: string): Promise<CrmResult<Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type">[]>> {
+export async function searchCrmClients(term: string, callType?: CrmCallType): Promise<CrmResult<CrmContactSuggestion[]>> {
   try {
     await requireAdmin();
+    if (callType !== undefined && !CRM_CALL_TYPES.includes(callType)) throw new Error("Choose Client Call or Agent Call");
     const query = term.replace(/[^\p{L}\p{N} +@.-]/gu, " ").trim().slice(0, 100);
     if (!query) return { ok: true, data: [] };
     const supabase = await createClient();
-    const { data, error } = await supabase.from("crm_clients").select("id, customer_name, phone, updated_at, call_type")
-      .or(contactSearch(query)).order("updated_at", { ascending: false }).limit(10);
+    let search = supabase.from("crm_clients").select("id, customer_name, phone, updated_at, call_type, contact_source").or(contactSearch(query));
+    if (callType) search = search.eq("call_type", callType);
+    const { data, error } = await search.order("updated_at", { ascending: false }).limit(10);
     if (error) throw error;
     return { ok: true, data: data ?? [] };
   } catch (error) { return { ok: false, error: message(error) }; }
