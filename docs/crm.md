@@ -74,10 +74,16 @@ after the earlier CRM migrations. Existing calls default to Direct and retain
 their details and histories; old appointments keep an unknown assigned member
 until edited. No existing client/property records are merged or removed.
 
-- **Direct call / Agent call** is selected when creating a contact and recording
-  their first call. Agent calls use the agent's name and phone instead of the
+- **Client Call / Agent Call** tabs replace the new/existing contact split. The
+  name field suggests existing contacts of that type while typing. Selecting a
+  suggestion fills the phone and contact source and links the call to that contact;
+  an unselected name and phone create a new contact. No database migration is
+  needed for this form change. Client Call is stored as the existing Direct type.
+  Agent calls use the agent's name and phone instead of the
   customer's. Further calls for an existing contact inherit that contact type.
   Every call retains the current reference, source, direction, time, status and notes.
+  The recording form sets status and direction automatically from the call time:
+  current/past calls are completed incoming calls; future calls are scheduled outgoing calls.
 - Open a completed call and choose **Book Appointment** for an accepted property,
   or **Convert to Inquiry** to use the existing requirements/matching workflow.
   Booking requires an Active property reference, date/time in Sri Lanka, and an
@@ -126,7 +132,7 @@ direct appointments, offers, advance payments, legal history and Won/Lost.
   Editing checks the saved revision and records before/after values. Reopen a closed
   inquiry before editing its calls. **View History** opens paginated client/call history.
 - One client can own many calls and many independent inquiries. Record later calls
-  using **Existing Client**, including clients whose previous inquiries are closed.
+  by selecting their name suggestion, including clients whose previous inquiries are closed.
   A new client with an already known phone prompts selection of the existing client.
   Local `077…`, international `+9477…`, spaced and `009477…` numbers use the same
   canonical search/duplicate key. The entered display format remains unchanged.

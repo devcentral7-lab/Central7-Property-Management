@@ -7,7 +7,7 @@ export async function runSaleWorkflowBrowser({page,base,out,errors}){
   await page.goto(`${base}?sale=1`);
   await page.getByRole('button',{name:'+ Record Phone Call',exact:true}).click();
   let popup=page.getByRole('dialog',{name:'Record Phone Call',exact:true});
-  await popup.getByLabel('Call Type *',{exact:true}).selectOption(type);
+  await popup.getByRole('button',{name:type==='agent'?'Agent Call':'Client Call',exact:true}).click();
   console.log(`${type}: type selected`);
   await popup.getByLabel(type==='agent'?'Agent Name *':'Customer Name *',{exact:true}).fill(type==='agent'?'Test Agent':'Test Client');
   await popup.getByLabel(type==='agent'?'Agent Phone Number *':'Phone Number *',{exact:true}).fill('0771111111');
@@ -15,7 +15,6 @@ export async function runSaleWorkflowBrowser({page,base,out,errors}){
   await popup.getByLabel('Property Ref No (Optional)',{exact:true}).fill('C7-101');
   await popup.getByLabel('Contact Source',{exact:true}).selectOption('Website');
   await popup.getByLabel('Call Notes',{exact:true}).fill('Needs three bedrooms. Interested in viewing.');
-  await popup.getByLabel('Call Status',{exact:true}).selectOption('completed');
   console.log(`${type}: call form ready`);
   await popup.getByRole('button',{name:'Save Call',exact:true}).click();await popup.waitFor({state:'hidden'});
   console.log(`${type}: call saved`);

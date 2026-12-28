@@ -49,6 +49,7 @@ export type CrmClient = {
   id: string; customer_name: string; phone: string; contact_source: CrmContactSource | null;
   remarks: string; feedback: string; created_by_name: string; created_at: string; updated_at: string;
 };
+export type CrmContactSuggestion = Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type" | "contact_source">;
 export type CrmClientDetail = { record: CrmClient; callCount: number; inquiryCount: number };
 export type CrmCallRecord = CrmCall & {
   client_id: string; case_id: string | null; property_ref: string | null; contact_source: CrmContactSource | null;

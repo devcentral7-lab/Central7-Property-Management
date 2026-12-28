@@ -10,6 +10,7 @@ type SearchPage<T> = { rows: T[]; hasMore: boolean };
 export function RecordSearch<T extends { id: string }>({
   label, placeholder, name, required = false, showRecent = false, selected,
   onSelect, load, getLabel, emptyLabel, selectionLabel,
+  allowCustomValue = false, inputName, getInputLabel = getLabel,
 }: {
   label: string;
   placeholder: string;
@@ -22,6 +23,9 @@ export function RecordSearch<T extends { id: string }>({
   getLabel: (record: T) => string;
   emptyLabel: string;
   selectionLabel: string;
+  allowCustomValue?: boolean;
+  inputName?: string;
+  getInputLabel?: (record: T) => string;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -51,8 +55,8 @@ export function RecordSearch<T extends { id: string }>({
   }, [searching, query, page, key, load]);
 
   useEffect(() => {
-    input.current?.setCustomValidity(required && !selected ? "Select an inquiry from the results." : "");
-  }, [required, selected]);
+    input.current?.setCustomValidity(required && !allowCustomValue && !selected ? "Select an inquiry from the results." : "");
+  }, [required, selected, allowCustomValue]);
 
   function choose(record: T) {
     onSelect(record);
@@ -80,9 +84,9 @@ export function RecordSearch<T extends { id: string }>({
     <label htmlFor={id} className={labelClass}>{label}{required ? " *" : ""}</label>
     {name ? <input type="hidden" name={name} value={selected?.id ?? ""} /> : null}
     <div className="relative">
-      <input ref={input} id={id} type="text" role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={searching}
+      <input ref={input} id={id} name={inputName} type="text" role="combobox" aria-label={allowCustomValue && required ? `${label} *` : label} aria-autocomplete="list" aria-expanded={searching}
         aria-controls={searching ? `${id}-results` : undefined} aria-activedescendant={searching && rows[active] ? `${id}-${active}` : undefined}
-        autoComplete="off" required={required} maxLength={200} value={selected ? getLabel(selected) : term}
+        autoComplete="off" required={required} maxLength={200} value={selected ? getInputLabel(selected) : term}
         placeholder={placeholder} className={`${fieldClass} pr-12`} onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
         onChange={(event) => { setTerm(event.target.value); setPage(0); setActive(-1); setOpen(true); onSelect(null); }} />
       {selected || term ? <button type="button" aria-label={`Clear ${selectionLabel} selection`} className="absolute inset-y-0 right-0 mt-1 rounded-r-xl px-4 text-[var(--muted)] hover:text-[var(--brand)]"

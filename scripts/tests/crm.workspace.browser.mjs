@@ -58,7 +58,7 @@ try{
  await page.getByRole('heading',{name:'Upcoming Appointments',exact:true}).waitFor();await page.getByRole('heading',{name:'Recent Property Visits',exact:true}).waitFor();
  await page.screenshot({path:path.join(out,'crm-dashboard-desktop.png'),fullPage:true});
  await workspace.screenshot({path:path.join(out,'workspace-switcher.png')});
- for(const label of ['Clients','Calls','Inquiries','Appointments','Calendar','Closed Inquiries','Record Call']){
+ for(const label of ['Clients','Calls','Inquiries','Appointments','Calendar','Closed Inquiries']){
   await sidebar.getByRole('link',{name:label,exact:true}).click();assert.equal(await sidebar.locator('[aria-current="page"]').count(),1);assert.equal(await sidebar.locator('[aria-current="page"]').innerText(),label);
  }
  await sidebar.getByRole('link',{name:'Dashboard',exact:true}).click();

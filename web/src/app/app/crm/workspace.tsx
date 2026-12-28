@@ -24,7 +24,7 @@ import { CrmHistory } from "./history";
 import { RecordSearch } from "./record-search";
 import { MemberField } from "./member-field";
 import { DealPanel } from "./deal-panel";
-import type { CrmCallType, CrmMember } from "@/lib/crm";
+import type { CrmCallType, CrmContactSuggestion, CrmMember } from "@/lib/crm";
 
 const primary = "rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--brand-deep)] disabled:opacity-50";
 const secondary = "rounded-full border border-[var(--line)] bg-[var(--card)] px-4 py-2 text-sm font-semibold transition hover:bg-[var(--bg-accent)] disabled:opacity-50";
@@ -71,11 +71,9 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
   const [calendarDate, setCalendarDate] = useState(calendarDay ?? todayValue);
   const [newCall, setNewCall] = useState(initialNewCall);
   const [callTime, setCallTime] = useState(crmDateInput(now));
-  const [callStatus, setCallStatus] = useState("completed");
-  const [callMode, setCallMode] = useState<"new" | "existing">("new");
   const [callType, setCallType] = useState<CrmCallType>("direct");
-  const [selectedClient, setSelectedClient] = useState<Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type"> | null>(null);
-  const effectiveCallType = callMode === "existing" ? selectedClient?.call_type ?? "direct" : callType;
+  const [selectedClient, setSelectedClient] = useState<CrmContactSuggestion | null>(null);
+  const [callPhone, setCallPhone] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
   const [contact, setContact] = useState<CrmContactSelection | null>(initialContact);
   const [pending, startTransition] = useTransition();
@@ -93,9 +91,16 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
   function openCall(time?: string, client?: CrmClient) {
     const localTime = time ?? crmDateInput(new Date().toISOString());
     setCallTime(localTime);
-    setCallStatus(Date.parse(crmDateIso(localTime)) > Date.now() + 60_000 ? "scheduled" : "completed");
-    setCallMode(client ? "existing" : "new"); setSelectedClient(client ?? null); setContact(null); setNotice(null); setNewCall(true);
+    setSelectedClient(client ?? null); setCallPhone(client?.phone ?? ""); setContact(null); setNotice(null); setNewCall(true);
     setCallType(client?.call_type ?? "direct");
+  }
+  function selectCaller(client: CrmContactSuggestion | null) {
+    setSelectedClient(client);
+    if (client) setCallPhone(client.phone);
+    else if (selectedClient) setCallPhone("");
+  }
+  function changeCallType(type: CrmCallType) {
+    setCallType(type); setSelectedClient(null); setCallPhone(""); setNotice(null);
   }
   function closeCall() {
     setNewCall(false);
@@ -180,37 +185,40 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
     <PopupDialog open={newCall} title="Record Phone Call" busy={pending} onClose={closeCall} size="lg">
       <form className="space-y-4 p-5" onSubmit={(event) => {
         const data = values(event);
-        if (callMode === "existing" && !selectedClient) { setNotice({ error: true, text: "Select an existing client first." }); return; }
-        const payload = { ...data, called_at: crmDateIso(data.called_at) };
-        runContact("record_call", callMode === "existing" ? selectedClient!.id : null, payload, closeCall);
+        const calledAt = crmDateIso(data.called_at);
+        const scheduled = Date.parse(calledAt) > Date.now() + 60_000;
+        const payload = { ...data, called_at: calledAt, call_status: scheduled ? "scheduled" : "completed", direction: scheduled ? "outgoing" : "incoming" };
+        runContact("record_call", selectedClient?.id ?? null, payload, closeCall);
       }}>
-        <div className="flex rounded-xl bg-[var(--bg)] p-1">{(['new', 'existing'] as const).map((mode) => <button key={mode} type="button" disabled={pending} aria-pressed={callMode === mode} onClick={() => { setCallMode(mode); setSelectedClient(null); }} className={'flex-1 rounded-lg px-3 py-2 text-sm font-semibold ' + (callMode === mode ? 'bg-white shadow-sm' : 'text-[var(--muted)]')}>{mode === "new" ? "New Client" : "Existing Client"}</button>)}</div>
+        <div role="group" aria-label="Call type" className="flex rounded-xl bg-[var(--bg)] p-1">{(['direct', 'agent'] as const).map((type) => <button key={type} type="button" disabled={pending} aria-pressed={callType === type} onClick={() => { if (type !== callType) changeCallType(type); }} className={'flex-1 rounded-lg px-3 py-2 text-sm font-semibold ' + (callType === type ? 'bg-white shadow-sm text-[var(--brand-deep)]' : 'text-[var(--muted)]')}>{type === "direct" ? "Client Call" : "Agent Call"}</button>)}</div>
         <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
-          {callMode === "new" ? <Field label="Call Type *"><select name="call_type" aria-label="Call Type *" value={callType} onChange={(event) => setCallType(event.target.value as CrmCallType)} className={fieldClass}><option value="direct">Direct call</option><option value="agent">Agent call</option></select></Field> : <input type="hidden" name="call_type" value={effectiveCallType} />}
-          {callMode === "new" ? <><Field label={effectiveCallType === "agent" ? "Agent Name *" : "Customer Name *"}><input name="customer_name" required maxLength={200} autoComplete="name" className={fieldClass} /></Field><Field label={effectiveCallType === "agent" ? "Agent Phone Number *" : "Phone Number *"}><input name="phone" type="tel" required maxLength={40} autoComplete="tel" className={fieldClass} /></Field><Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field><ContactSourceField /></> : <div className="sm:col-span-2"><ExistingClientPicker selected={selectedClient} onSelect={setSelectedClient} />{selectedClient ? <p className="mt-2 text-xs text-[var(--muted)]">{effectiveCallType === "agent" ? "Agent call" : "Direct call"}</p> : null}</div>}
-          {callMode === "existing" ? <><Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field><ContactSourceField />{selectedClient ? <div className="sm:col-span-2"><ExistingInquiryPicker key={selectedClient.id} clientId={selectedClient.id} /></div> : null}</> : null}
-          <Field label="Call Time (Sri Lanka)"><input name="called_at" type="datetime-local" value={callTime} onChange={(event) => { setCallTime(event.target.value); if (event.target.value) setCallStatus(Date.parse(crmDateIso(event.target.value)) > Date.now() + 60_000 ? "scheduled" : "completed"); }} required className={fieldClass} /></Field>
-          <Field label="Call Status"><select name="call_status" aria-label="Call Status" value={callStatus} onChange={(event) => setCallStatus(event.target.value)} className={fieldClass}><option value="completed">Completed call</option><option value="scheduled">Scheduled call</option></select></Field>
-          <Field label="Direction"><select name="direction" key={callStatus} defaultValue={callStatus === "scheduled" ? "outgoing" : "incoming"} className={fieldClass}><option value="incoming">Incoming</option><option value="outgoing">Outgoing</option></select></Field>
+          <input type="hidden" name="call_type" value={callType} />
+          <CallerName key={callType} callType={callType} selected={selectedClient} onSelect={selectCaller} />
+          <Field label={callType === "agent" ? "Agent Phone Number *" : "Phone Number *"}><input name="phone" type="tel" required maxLength={40} autoComplete="tel" value={callPhone} readOnly={Boolean(selectedClient)} onChange={(event) => setCallPhone(event.target.value)} className={fieldClass} /></Field>
+          <Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field>
+          <ContactSourceField key={`${callType}-${selectedClient?.id ?? "new"}`} value={selectedClient?.contact_source} />
+          {selectedClient ? <div className="sm:col-span-2"><ExistingInquiryPicker key={selectedClient.id} clientId={selectedClient.id} /></div> : null}
+          <Field label="Call Time (Sri Lanka)"><input name="called_at" type="datetime-local" value={callTime} onChange={(event) => setCallTime(event.target.value)} required className={fieldClass} /></Field>
           <div className="sm:col-span-2"><Field label="Call Notes"><textarea name="call_notes" rows={3} maxLength={8000} className={fieldClass} /></Field></div>
         </fieldset>
         {notice?.error ? <p role="alert" className="text-sm text-[var(--danger)]">{notice.text}</p> : null}
-        <div className="flex justify-end gap-2"><button type="button" disabled={pending} className={secondary} onClick={closeCall}>Cancel</button><button disabled={pending || (callMode === "existing" && !selectedClient)} className={primary}>{pending ? "Saving…" : "Save Call"}</button></div>
+        <div className="flex justify-end gap-2"><button type="button" disabled={pending} className={secondary} onClick={closeCall}>Cancel</button><button disabled={pending} className={primary}>{pending ? "Saving…" : "Save Call"}</button></div>
       </form>
     </PopupDialog>
   </div>;
 }
 
-function ExistingClientPicker({ selected, onSelect }: {
-  selected: Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type"> | null;
-  onSelect: (client: Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type"> | null) => void;
+function CallerName({ callType, selected, onSelect }: {
+  callType: CrmCallType; selected: CrmContactSuggestion | null;
+  onSelect: (client: CrmContactSuggestion | null) => void;
 }) {
   const load = useCallback(async (term: string) => {
-    const result = await searchCrmClients(term);
+    const result = await searchCrmClients(term, callType);
     return result.ok ? { ok: true as const, data: { rows: result.data, hasMore: false } } : result;
-  }, []);
-  return <RecordSearch label="Find Existing Client" placeholder="Type a client or agent name or phone…" selected={selected} onSelect={onSelect}
-    load={load} getLabel={(client) => `${client.customer_name} ${client.phone}`} emptyLabel="No clients found." selectionLabel="client" />;
+  }, [callType]);
+  return <RecordSearch label={callType === "agent" ? "Agent Name" : "Customer Name"} placeholder={callType === "agent" ? "Type an agent name…" : "Type a client name…"} selected={selected} onSelect={onSelect}
+    required allowCustomValue inputName="customer_name" getInputLabel={(client) => client.customer_name}
+    load={load} getLabel={(client) => `${client.customer_name} ${client.phone}`} emptyLabel={callType === "agent" ? "No agents found." : "No clients found."} selectionLabel={callType === "agent" ? "agent" : "client"} />;
 }
 
 function ClientDetail({ detail, pending, run, saveError, initialStep, ...searchOptions }: { detail: CrmDetail; pending: boolean; run: Run; saveError: string | null; initialStep?: CrmStep } & SearchOptions) {
