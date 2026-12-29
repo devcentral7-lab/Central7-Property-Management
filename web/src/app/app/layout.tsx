@@ -62,6 +62,7 @@ export default async function AppLayout({
         ...(isAdmin
           ? ([
               { href: "/app/cities", label: "Cities", icon: "map" },
+              { href: "/app/agents", label: "Agents", icon: "agents" },
               {
                 href: "/app/user-management",
                 label: "Users",

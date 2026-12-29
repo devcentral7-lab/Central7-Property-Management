@@ -67,6 +67,63 @@ this migration; older events cannot reconstruct values that were never recorded.
 
 ## Clients, calls and conversion
 
+### Managing agents
+
+Admins can open **Property Management → Agents**, next to Cities, to manage the
+same agent contacts used by Agent Call suggestions. Add agents, view their details,
+edit names/company/phone numbers, and explicitly verify imported phone numbers
+flagged for review. Archive removes an agent from new call suggestions; restore
+adds them back. Both keep existing calls, inquiries, and original import metadata.
+Changes are recorded in the contact history and stale saves are rejected.
+
+The directory searches names, companies and phone numbers, with Active, Needs
+review, Archived and All filters. Database pagination loads 25 contacts per page;
+summary counts do not download the full directory. This directory does not create
+login accounts. Existing partner accounts remain under Users → Partners.
+
+Apply `0086_agent_directory_management.sql` after `0085_crm_agent_import.sql`.
+The page and mutation/summary RPCs require Admin access. Validate using
+`scripts/tests/crm.agent-import.integration.mjs` and
+`scripts/tests/agent-directory.browser.mjs`; the read-only
+`npx tsx scripts/tests/agent-directory.live.ts` checks the deployed schema and
+permissions without returning contact details.
+
+### Importing an existing agent spreadsheet
+
+Apply `0085_crm_agent_import.sql` after the CRM migrations. It adds company,
+additional phone, source metadata and a number-review flag to the existing
+Admin-only CRM contacts. Agent Call suggestions use these contacts immediately;
+company names appear with suggestions and company/additional phone appear in
+agent details. Raw workbook metadata is excluded from routine page/search reads.
+
+From the repository root, `npm run crm:import-agents` validates the local
+`Active Agents DB.xlsx` file without connecting to the database. Add `-- --check-db`
+for a read-only import preview, or `-- --apply` to write. An alternate file can be
+passed with `--file <path>`; `--actor-id <Admin UUID>` chooses the owning Admin.
+The creator label and history identify the system spreadsheet import.
+
+The importer preserves every populated source row, including original numeric
+values. Only identical name/company/contact records are combined, retaining both
+source rows. Different agents sharing a phone remain separate. A single existing
+Agent with the same name and canonical phone can be reused; existing client
+identities are retained. Repeat imports of the same file do not add contacts or
+audit entries, and changed previously imported source data requires review.
+
+This historical backfill holds a write lock and temporarily suspends only the
+phone duplicate trigger within its transaction so shared historical numbers can
+be retained. It re-enables the trigger before commit; failure rolls back the
+entire import and trigger change. Normal application duplicate protection and
+Admin access policies continue to apply.
+
+The supplied workbook contains 173 populated rows / 172 distinct agents. Nine-digit
+Sri Lankan numbers regain their missing leading zero. Nine unusual source numbers
+are retained as supplied and flagged for verification: spreadsheet rows
+71, 73, 78, 81, 94, 108, 115, 145 and 163. The spreadsheet stays local and git-ignored.
+
+Validate with `node scripts/tests/crm.agent-import.integration.mjs [pglite-module]`.
+After importing, `npx tsx scripts/tests/crm.agent-import.live.ts` compares the stored
+records with the workbook in a read-only transaction and prints aggregate checks.
+
 ### Call-to-sale workflow (migration 0084)
 
 Apply `0083_crm_workspace_dashboard.sql`, then `0084_crm_call_to_sale_workflow.sql`

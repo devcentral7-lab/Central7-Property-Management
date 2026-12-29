@@ -46,10 +46,11 @@ export const CRM_CALL_STATUSES = ["scheduled", "completed", "cancelled"] as cons
 export type CrmCallStatus = typeof CRM_CALL_STATUSES[number];
 export type CrmClient = {
   call_type?: CrmCallType;
+  company_name?: string; phone_2?: string; agent_phone_needs_review?: boolean;
   id: string; customer_name: string; phone: string; contact_source: CrmContactSource | null;
   remarks: string; feedback: string; created_by_name: string; created_at: string; updated_at: string;
 };
-export type CrmContactSuggestion = Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type" | "contact_source">;
+export type CrmContactSuggestion = Pick<CrmClient, "id" | "customer_name" | "phone" | "updated_at" | "call_type" | "contact_source" | "company_name" | "phone_2" | "agent_phone_needs_review">;
 export type CrmClientDetail = { record: CrmClient; callCount: number; inquiryCount: number };
 export type CrmCallRecord = CrmCall & {
   client_id: string; case_id: string | null; property_ref: string | null; contact_source: CrmContactSource | null;

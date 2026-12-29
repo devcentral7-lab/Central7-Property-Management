@@ -13,7 +13,7 @@ const bundle = path.join(out, 'calendar.cjs');
 await build({
   absWorkingDir: path.join(root, 'web'),
   tsconfigRaw: {},
-  stdin: { contents: `export {getCrmCalendar, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact} from './src/app/app/crm/actions'; export {crmMonth, crmPhoneKey} from './src/lib/crm';`, resolveDir: path.join(root, 'web') },
+  stdin: { contents: `export {getCrmCalendar, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact} from './src/app/app/crm/actions'; export {loadAgentDirectory, manageDirectoryAgent} from './src/app/app/agents/directory-actions'; export {crmMonth, crmPhoneKey} from './src/lib/crm';`, resolveDir: path.join(root, 'web') },
   outfile: bundle, bundle: true, platform: 'node', format: 'cjs',
   plugins: [{ name: 'synthetic-database', setup(builder) {
     builder.onResolve({ filter: /^(next\/cache|@\/lib\/auth|@\/lib\/supabase\/server)$/ }, ({path}) => ({path,namespace:'mock'}));
@@ -28,7 +28,7 @@ await build({
     builder.onLoad({filter:/.*/,namespace:'source'}, async ({path:source}) => ({contents:await fs.readFile(source,'utf8'),loader:'ts',resolveDir:path.dirname(source)}));
   } }],
 });
-const {getCrmCalendar, crmMonth, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact, crmPhoneKey} = createRequire(import.meta.url)(bundle);
+const {getCrmCalendar, crmMonth, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact, crmPhoneKey, loadAgentDirectory, manageDirectoryAgent} = createRequire(import.meta.url)(bundle);
 globalThis.__crmRole = 'Admin';
 const parent = {customer_name:'Test Client',phone:'0771234567',priority:'Normal',client_id:'client-1'};
 const call = (id, called_at) => ({id,case_id:null,client_id:'client-1',called_at,status:'scheduled',direction:'outgoing',crm_clients:parent});
@@ -125,8 +125,11 @@ assert.deepEqual(queries.at(-1).range,[25,50]);
 await searchCrmClients('077 123 4567');assert.ok(queries.at(-1).or.includes('phone_key.ilike.%94771234567%'));
 assert.equal(queries.at(-1).limit,10,'Client suggestions stay bounded');
 await searchCrmClients('E');assert.ok(queries.at(-1).or.includes('customer_name.ilike.%E%'),'Search begins with the first character');
-await searchCrmClients('Example','agent');assert.deepEqual(queries.at(-1).filters,[['call_type','eq','agent']],'Agent suggestions are filtered before the result limit');
+await searchCrmClients('Example','agent');assert.deepEqual(queries.at(-1).filters,[['call_type','eq','agent'],['agent_active','eq',true]],'Only active agents are suggested before the result limit');
 assert.ok(queries.at(-1).fields.includes('contact_source'),'Suggestions include the source for autofill');
+assert.ok(queries.at(-1).fields.includes('company_name')&&queries.at(-1).fields.includes('phone_2'),'Agent directory fields are returned');
+assert.equal(queries.at(-1).fields.includes('agent_import_data'),false,'Raw spreadsheet metadata is excluded from name suggestions');
+assert.ok(queries.at(-1).or.includes('company_name.ilike.%Example%'),'Agent company names can also be searched');
 await searchCrmClients('Example','direct');assert.deepEqual(queries.at(-1).filters,[['call_type','eq','direct']]);
 const beforeInvalidType=queries.length;assert.equal((await searchCrmClients('Example','invalid')).ok,false);assert.equal(queries.length,beforeInvalidType);
 const beforeBlankSearch=queries.length;await searchCrmClients('   ');assert.equal(queries.length,beforeBlankSearch,'Blank searches do not access client records');
@@ -147,3 +150,29 @@ assert.equal((await searchCrmClients('0771234567')).ok,false);
 assert.equal((await mutateCrmContact('link_call',id,{case_id:id})).ok,false);
 assert.equal(queries.length,queryCount,'Unauthorized and invalid requests never access the database');
 console.log('CRM audit actions passed: paginated history, owner-scoped inquiries, canonical phone search, call corrections and Admin validation.');
+
+// The property directory must keep reads bounded and reject unauthorized writes
+// before reaching Supabase, even when actions are called outside the UI.
+globalThis.__crmRole='Admin';queries=[];
+await loadAgentDirectory('077 123 4567','review',2);
+assert.equal(queries[0].table,'crm_clients');
+assert.deepEqual(queries[0].range,[25,49]);
+assert.deepEqual(queries[0].filters,[['call_type','eq','agent'],['agent_active','eq',true],['agent_phone_needs_review','eq',true]]);
+assert.ok(queries[0].or.includes('phone_key.ilike.%94771234567%'));
+assert.equal(queries[0].fields.includes('agent_import_data'),false);
+assert.equal(queries[1].rpc,'crm_agent_directory_summary');
+queries=[];await loadAgentDirectory('Example','archived',1);
+assert.deepEqual(queries[0].filters,[['call_type','eq','agent'],['agent_active','eq',false]]);
+const agentInput={name:' Example Agent ',company_name:' Company ',phone:'0771234567',phone_2:'',phone_verified:false,created_by:'forged',agent_import_data:{forged:true}};
+assert.equal((await manageDirectoryAgent('create',null,agentInput)).ok,true);
+assert.equal(queries.at(-1).rpc,'crm_manage_agent');
+assert.deepEqual(queries.at(-1).data,{p_action:'create',p_id:null,p_data:{name:'Example Agent',company_name:'Company',phone:'0771234567',phone_2:'',phone_verified:false}});
+const beforeInvalidAgent=queries.length;
+assert.equal((await manageDirectoryAgent('update',id,agentInput)).ok,false,'Revision is mandatory');
+assert.equal((await manageDirectoryAgent('create',null,{...agentInput,phone:'invalid'})).ok,false);
+assert.equal((await manageDirectoryAgent('delete',id,agentInput)).ok,false);
+globalThis.__crmRole='Staff';
+assert.equal((await manageDirectoryAgent('create',null,agentInput)).ok,false);
+await assert.rejects(()=>loadAgentDirectory('Example','all',1),/Admin only/);
+assert.equal(queries.length,beforeInvalidAgent,'Invalid and unauthorized directory requests must not reach Supabase');
+console.log('Agent directory actions passed: bounded reads, archive filters, minimal projections, input validation, trusted fields and Admin access.');

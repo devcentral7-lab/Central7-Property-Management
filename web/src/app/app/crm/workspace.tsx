@@ -195,6 +195,7 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
           <input type="hidden" name="call_type" value={callType} />
           <CallerName key={callType} callType={callType} selected={selectedClient} onSelect={selectCaller} />
           <Field label={callType === "agent" ? "Agent Phone Number *" : "Phone Number *"}><input name="phone" type="tel" required maxLength={40} autoComplete="tel" value={callPhone} readOnly={Boolean(selectedClient)} onChange={(event) => setCallPhone(event.target.value)} className={fieldClass} /></Field>
+          {selectedClient?.agent_phone_needs_review ? <p className="text-xs text-amber-800 sm:col-span-2">This imported contact number needs verification. Correct it in the agent&apos;s details before recording the call.</p> : null}
           <Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field>
           <ContactSourceField key={`${callType}-${selectedClient?.id ?? "new"}`} value={selectedClient?.contact_source} />
           {selectedClient ? <div className="sm:col-span-2"><ExistingInquiryPicker key={selectedClient.id} clientId={selectedClient.id} /></div> : null}
@@ -218,7 +219,7 @@ function CallerName({ callType, selected, onSelect }: {
   }, [callType]);
   return <RecordSearch label={callType === "agent" ? "Agent Name" : "Customer Name"} placeholder={callType === "agent" ? "Type an agent name…" : "Type a client name…"} selected={selected} onSelect={onSelect}
     required allowCustomValue inputName="customer_name" getInputLabel={(client) => client.customer_name}
-    load={load} getLabel={(client) => `${client.customer_name} ${client.phone}`} emptyLabel={callType === "agent" ? "No agents found." : "No clients found."} selectionLabel={callType === "agent" ? "agent" : "client"} />;
+    load={load} getLabel={(client) => `${client.customer_name}${client.company_name ? ` · ${client.company_name}` : ""} ${client.phone}`} emptyLabel={callType === "agent" ? "No agents found." : "No clients found."} selectionLabel={callType === "agent" ? "agent" : "client"} />;
 }
 
 function ClientDetail({ detail, pending, run, saveError, initialStep, ...searchOptions }: { detail: CrmDetail; pending: boolean; run: Run; saveError: string | null; initialStep?: CrmStep } & SearchOptions) {

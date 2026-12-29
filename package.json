@@ -16,6 +16,7 @@
     "finance:import": "tsx scripts/migrate/import-invoices.ts",
     "seed:staff": "tsx scripts/seed-staff.ts",
     "seed:agent": "tsx scripts/seed-agent.ts",
+    "crm:import-agents": "tsx scripts/migrate/import-crm-agents.ts",
     "drive:fix-nesting": "tsx web/scripts/drive/fix-nesting.ts",
     "drive:convert-heic": "tsx web/scripts/drive/convert-heic.ts",
     "web:dev": "npm --prefix web run dev",
