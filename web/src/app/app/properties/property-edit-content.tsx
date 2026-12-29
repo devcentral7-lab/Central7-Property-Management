@@ -73,6 +73,7 @@ export async function PropertyEditContent({ refNoRaw }: { refNoRaw: string }) {
             agent_ref_no: s(attrs.agent_ref_no),
             contact_type: s(property.contact_type),
             contact_name: s(property.contact_name),
+            contact_agent_id: s(property.contact_agent_id),
             contact_phone_1: s(property.contact_phone_1),
             contact_phone_2: s(property.contact_phone_2),
             contact_email: s(property.contact_email),

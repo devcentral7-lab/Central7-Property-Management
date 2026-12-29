@@ -69,20 +69,48 @@ this migration; older events cannot reconstruct values that were never recorded.
 
 ### Managing agents
 
-Admins can open **Property Management → Agents**, next to Cities, to manage the
+Admins and regular Users can open **Property Management → Agents** to manage the
 same agent contacts used by Agent Call suggestions. Add agents, view their details,
 edit names/company/phone numbers, and explicitly verify imported phone numbers
-flagged for review. Archive removes an agent from new call suggestions; restore
-adds them back. Both keep existing calls, inquiries, and original import metadata.
+flagged for review. Only Admins can blacklist or unblacklist an agent in Edit Agent;
+normal User edits omit the protected status and preserve its existing value.
+Admins can activate/deactivate agents directly with the row's switch, without a
+popup. Deactivation removes an agent from new call/property suggestions; activation
+adds them back while retaining any blacklist. Inactive replaces the previous
+Archived label for the same activation flag. Status changes are checked against
+the saved revision and logged with the actual actor. Existing calls, inquiries,
+properties and original import metadata remain available.
 Changes are recorded in the contact history and stale saves are rejected.
 
-The directory searches names, companies and phone numbers, with Active, Needs
-review, Archived and All filters. Database pagination loads 25 contacts per page;
-summary counts do not download the full directory. This directory does not create
+The directory shows who added each agent and when. Creation captures the signed-in
+user's ID/name on the database; editing preserves that original attribution.
+Search names, companies and phone numbers, or filter by Added by, Active,
+Blacklisted, Needs review, Inactive and All. Creator filtering combines with
+search/status and persists across pagination. One bounded RPC loads 25 contacts,
+counts and creator choices without granting regular Users CRM table access.
+This directory does not create
 login accounts. Existing partner accounts remain under Users → Partners.
 
-Apply `0086_agent_directory_management.sql` after `0085_crm_agent_import.sql`.
-The page and mutation/summary RPCs require Admin access. Validate using
+In the property form, **Contact Type → Partner** searches the same active agent
+directory and fills the contact name and both available phone numbers. Phone
+values remain editable and unmatched names can be entered manually. Search is
+debounced by 250 ms with a database cap of 10 matches; blank searches return no
+contacts. `0087_property_agent_lookup.sql` provides this limited projection to
+active Admin/User staff without granting CRM table access. Email and each
+property's partner reference are entered manually; selecting another agent clears
+the previous contact's values. Property contacts retain listing snapshots and the
+selected agent ID. Blacklisted agents are excluded from property suggestions.
+The database rejects new Partner contacts that identify a blacklisted agent,
+including manual entry by matching name/phone or a stale selected ID. A selected,
+non-blacklisted agent can distinguish legitimate agents sharing an office number.
+Blacklisting preserves existing properties and allows unrelated listing edits.
+
+Apply the agent migrations through `0090_admin_agent_status_controls.sql` in order.
+Directory and management RPCs require active Admin/User staff; Social Media
+Managers, external partner accounts and anonymous users cannot use them. CRM
+contact history and raw source metadata remain Admin-only. Blacklist and activation
+changes are Admin-only in both server actions and the database; the previous
+management implementation cannot be called directly by authenticated users. Validate using
 `scripts/tests/crm.agent-import.integration.mjs` and
 `scripts/tests/agent-directory.browser.mjs`; the read-only
 `npx tsx scripts/tests/agent-directory.live.ts` checks the deployed schema and
@@ -141,6 +169,14 @@ until edited. No existing client/property records are merged or removed.
   Every call retains the current reference, source, direction, time, status and notes.
   The recording form sets status and direction automatically from the call time:
   current/past calls are completed incoming calls; future calls are scheduled outgoing calls.
+- **Link to Existing Inquiry** in the recording form optionally saves a call under
+  an existing active inquiry. Select the existing client/agent by name, enable the
+  option and choose their inquiry. A selected inquiry is required while enabled;
+  changing callers clears it. The call stays in Calls and the inquiry's history,
+  without creating another inquiry. Search returns only Active, open inquiries;
+  `0088_crm_active_call_inquiry.sql` rechecks ownership and status under database
+  locks when recording or linking a call. Existing call details can still be
+  corrected while their inquiry is on hold.
 - Open a completed call and choose **Book Appointment** for an accepted property,
   or **Convert to Inquiry** to use the existing requirements/matching workflow.
   Booking requires an Active property reference, date/time in Sri Lanka, and an

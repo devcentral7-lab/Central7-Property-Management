@@ -39,7 +39,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,plat
  }}]});
 const api=createRequire(import.meta.url)(bundle),{renderToStaticMarkup}=webRequire('react-dom/server');let profile,checks=0;
 globalThis.cityLoads=0;globalThis.socialLoads=0;
-globalThis.accessDatabase={auth:{async getUser(){return {data:{user:{id:'social'}}};}},from(table){const q={select(){return q;},eq(){return q;},async maybeSingle(){return {data:table==='profiles'?profile:null,error:null};}};return q;}};
+globalThis.accessDatabase={auth:{async getUser(){return {data:{user:{id:'social'}}};}},rpc:async()=>({data:false,error:null}),from(table){const q={select(){return q;},eq(){return q;},async maybeSingle(){return {data:table==='profiles'?profile:null,error:null};}};return q;}};
 profile={id:'social',display_name:'Social Manager',role:'Social Media Manager',active:true};
 await assert.rejects(()=>api.requireProfile(),/only access/);checks++;
 assert.equal((await api.requireProfile({allowSocialManager:true})).role,'Social Media Manager');checks++;
@@ -55,6 +55,6 @@ const html=renderToStaticMarkup(layout);assert.equal(globalThis.navItems.length,
 assert.deepEqual(globalThis.navItems.map(i=>i.href),['/app','/app/social-queue','/app/account']);
 assert.doesNotMatch(html,/My Requests|FORBIDDEN MODAL/);assert.equal(globalThis.cityLoads,0);checks++;
 assert.match(renderToStaticMarkup(await api.Home({searchParams:Promise.resolve({})})),/Social Media Dashboard for Social Manager/);assert.equal(globalThis.socialLoads,1);checks++;
-for(const role of ['Admin','User']){profile={...profile,role};assert.equal((await api.requireProfile()).role,role);checks++;}
+for(const role of ['Admin','User']){profile={...profile,role};assert.equal((await api.requireProfile()).role,role);renderToStaticMarkup(await api.Layout({children:'Content',modal:null}));assert.equal(globalThis.navItems.filter(item=>item.href==='/app/agents').length,1);checks++;}
 profile={...profile,active:false};await assert.rejects(()=>api.requireProfile({allowSocialManager:true}),/Unauthorized/);checks++;
 console.log(`Social manager application access passed: ${checks} checks (three pages, deep links, action guard, sidebar, dashboard and other roles).`);

@@ -49,7 +49,7 @@ const ATTR_LABELS: Record<string, string> = {
 };
 
 /** Fields that are noisy or not human-readable in History. */
-const SKIP_FIELDS = new Set(["apartment_complex_id"]);
+const SKIP_FIELDS = new Set(["apartment_complex_id", "contact_agent_id"]);
 
 function displayValue(value: unknown): string {
   if (value == null || value === "") return "—";

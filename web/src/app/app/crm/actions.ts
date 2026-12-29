@@ -167,7 +167,7 @@ export async function searchCrmInquiries(clientId: string, term = "", page = 0):
     await requireAdmin();
     if (!UUID.test(clientId) || !Number.isInteger(page) || page < 0 || page > 10_000) throw new Error("Invalid inquiry search");
     const supabase = await createClient();
-    let query = supabase.from("crm_cases").select("id, title").eq("client_id", clientId).is("closed_at", null).neq("stage", "call");
+    let query = supabase.from("crm_cases").select("id, title").eq("client_id", clientId).is("closed_at", null).neq("stage", "call").eq("inquiry_status", "Active");
     const text = term.replace(/[^\p{L}\p{N} .-]/gu, " ").trim().slice(0, 100);
     if (text) query = query.ilike("title", `%${text}%`);
     const { data, error } = await query.order("updated_at", { ascending: false }).order("id").range(page * 25, page * 25 + 25);

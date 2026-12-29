@@ -80,7 +80,7 @@ export function RecordSearch<T extends { id: string }>({
     }
   }
 
-  return <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+  return <div className="relative" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
     <label htmlFor={id} className={labelClass}>{label}{required ? " *" : ""}</label>
     {name ? <input type="hidden" name={name} value={selected?.id ?? ""} /> : null}
     <div className="relative">
@@ -92,7 +92,7 @@ export function RecordSearch<T extends { id: string }>({
       {selected || term ? <button type="button" aria-label={`Clear ${selectionLabel} selection`} className="absolute inset-y-0 right-0 mt-1 rounded-r-xl px-4 text-[var(--muted)] hover:text-[var(--brand)]"
         onClick={() => { onSelect(null); setTerm(""); setPage(0); setActive(-1); setOpen(true); input.current?.focus(); }}>×</button> : null}
     </div>
-    {searching ? <div className="mt-2 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--card)]">
+    {searching ? <div className="absolute inset-x-0 top-full z-40 mt-1 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--card)] shadow-lg">
       <ul id={`${id}-results`} role="listbox" aria-label={`${label} results`} aria-busy={loading} className="max-h-52 overflow-y-auto overscroll-contain">
         {rows.map((record, index) => <li key={record.id} role="presentation"><button id={`${id}-${index}`} type="button" role="option" aria-selected={active === index}
           className={`w-full break-words px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-accent)] ${active === index ? "bg-[var(--bg-accent)]" : ""}`}
