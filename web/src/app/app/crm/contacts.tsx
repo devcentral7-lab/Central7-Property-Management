@@ -105,7 +105,7 @@ export function ExistingInquiryPicker({ clientId, required = false }: { clientId
   const [selected, setSelected] = useState<{ id: string; title: string } | null>(null);
   const load = useCallback((term: string, page: number) => searchCrmInquiries(clientId, term, page), [clientId]);
   return <RecordSearch label="Find Existing Inquiry" placeholder="Search inquiry title" name="case_id" required={required} showRecent
-    selected={selected} onSelect={setSelected} load={load} getLabel={(inquiry) => inquiry.title} emptyLabel="No inquiries found." selectionLabel="inquiry" />;
+    selected={selected} onSelect={setSelected} load={load} getLabel={(inquiry) => inquiry.title} emptyLabel="No active inquiries found." selectionLabel="inquiry" />;
 }
 
 function Detail({ label, value }: { label: string; value: string }) {

@@ -74,7 +74,7 @@ export async function searchCrmClients(term,callType){return searchResponse('cli
 const inquirySearchStart=mocks.actions.indexOf('export async function searchCrmInquiries(');
 const inquirySearchEnd=mocks.actions.indexOf('export async function getCrmHistory(',inquirySearchStart);
 mocks.actions=mocks.actions.slice(0,inquirySearchStart)+`
-export async function searchCrmInquiries(clientId,term='',page=0){const rows=window.__inquiries.filter(c=>c.client_id===clientId&&c.title.toLowerCase().includes(term.toLowerCase()));return searchResponse('inquiry',term,{rows:rows.slice(page*25,page*25+25),hasMore:rows.length>(page+1)*25});}
+export async function searchCrmInquiries(clientId,term='',page=0){const rows=window.__inquiries.filter(c=>c.client_id===clientId&&!c.closed_at&&(c.inquiry_status??'Active')==='Active'&&c.stage!=='call'&&c.title.toLowerCase().includes(term.toLowerCase()));return searchResponse('inquiry',term,{rows:rows.slice(page*25,page*25+25),hasMore:rows.length>(page+1)*25});}
 `+mocks.actions.slice(inquirySearchEnd);
 mocks.actions += `export async function getCrmLegalNotes(caseId,page=0){return {ok:true,data:{rows:(window.__legalNotes??[]).filter(n=>n.case_id===caseId).slice(page*25,page*25+25),hasMore:false}};}`;
 mocks.actions = mocks.actions.replace('export async function mutateCrm(', 'async function legacyMutateCrm(').replace('export async function mutateCrmContact(', 'async function legacyMutateCrmContact(');
@@ -614,6 +614,7 @@ try {
   await page.goto(`${base}?list=1`);
   await page.getByRole('button',{name:'View client Example Client',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'+ Record Call',exact:true}).click();
+  await page.getByRole('dialog').getByRole('checkbox',{name:'Link to Existing Inquiry',exact:true}).check();
   await page.getByRole('dialog').getByLabel('Find Existing Inquiry',{exact:true}).fill('Apartment');
   await page.getByRole('dialog').getByRole('option',{name:'Apartment inquiry',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'Save Call',exact:true}).click();
@@ -673,6 +674,7 @@ try {
   await clientSearch.press('ArrowDown');await clientSearch.press('Enter');
   assert.equal(await clientSearch.inputValue(),'Example Client');
   assert.equal(await searchPopup.getByLabel('Phone Number *',{exact:true}).inputValue(),'0771234567');
+  await searchPopup.getByRole('checkbox',{name:'Link to Existing Inquiry',exact:true}).check();
   const inquirySearch=searchPopup.getByRole('combobox',{name:'Find Existing Inquiry',exact:true});
   await page.evaluate(()=>{window.__searchBehavior['inquiry:Apartment']={delay:650};});
   await inquirySearch.fill('Apartment');
@@ -691,7 +693,10 @@ try {
   await clientSearch.fill('Nobody');
   assert.equal(await searchPopup.locator('input[name="case_id"]').count(),0,'Changing client removes the previous inquiry link');
   assert.equal(await searchPopup.getByLabel('Phone Number *',{exact:true}).inputValue(),'','Editing a selected name clears its phone');
-  assert.equal(await searchPopup.getByRole('button',{name:'Save Call',exact:true}).isDisabled(),false,'An unmatched name can create a new contact');
+  assert.equal(await searchPopup.getByRole('button',{name:'Save Call',exact:true}).isDisabled(),true,'An opted-in inquiry link needs an existing caller');
+  await searchPopup.getByText('No clients found.',{exact:true}).waitFor();
+  await searchPopup.getByRole('checkbox',{name:'Link to Existing Inquiry',exact:true}).uncheck();
+  assert.equal(await searchPopup.getByRole('button',{name:'Save Call',exact:true}).isDisabled(),false,'An unmatched name can create a standalone contact');
   await page.evaluate(()=>{window.__searchBehavior['client:Example']={error:true};});
   await clientSearch.fill('Example');
   await searchPopup.getByRole('alert').getByText('Test search failed.',{exact:true}).waitFor();
@@ -703,7 +708,8 @@ try {
   await clientSearch.pressSequentially('Exampl',{delay:20});
   await searchPopup.getByRole('option',{name:'Example Client 0771234567',exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>window.__searchReads.filter(r=>r.kind==='client').map(r=>r.term)),['Exampl'],'Fast typing is combined into one bounded search');
-  await inquirySearch.fill('Missing');await searchPopup.getByText('No inquiries found.',{exact:true}).waitFor();
+  await searchPopup.getByRole('checkbox',{name:'Link to Existing Inquiry',exact:true}).check();
+  await inquirySearch.fill('Missing');await searchPopup.getByText('No active inquiries found.',{exact:true}).waitFor();
   await searchPopup.getByRole('button',{name:'Clear inquiry selection',exact:true}).click();
   assert.equal(await searchPopup.locator('input[name="case_id"]').inputValue(),'');
   await searchPopup.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -715,6 +721,8 @@ try {
   const requiredLink=page.getByRole('dialog',{name:'Link Call to Inquiry',exact:true});
   const requiredSearch=requiredLink.getByRole('combobox',{name:'Find Existing Inquiry',exact:true});
   await requiredSearch.fill('Not a selected inquiry');
+  // Close the suggestion overlay without selecting anything, then test validation.
+  await requiredLink.getByRole('heading',{name:'Link Call to Inquiry',exact:true}).click();
   await requiredLink.getByRole('button',{name:'Link Call',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.__commands.length),0,'Unselected search text cannot satisfy a required inquiry link');
   await page.evaluate(()=>{for(let i=1;i<=30;i++)window.__inquiries.push({id:'extra-'+i,client_id:'client-1',title:'Extra inquiry '+i});});

@@ -17,7 +17,7 @@ try {
   await db.exec(fixture.match(/await db\.exec\(`([\s\S]*?)`\);/)[1]);
   await rows("insert into profiles(id,display_name,role) values($1,'Admin','Admin'),($2,'Staff','User')",[admin,staff]);
   await db.exec('alter default privileges in schema public grant all on tables to anon,authenticated; alter default privileges in schema public grant execute on functions to anon,authenticated;');
-  for(const file of ['0064_admin_crm','0065_crm_contact_source','0066_crm_inquiry_status','0067_crm_inquiry_lost_status','0068_crm_inquiry_priority','0069_crm_calendar_calls','0070_crm_clients_and_calls','0071_crm_selected_property_options','0072_crm_audit_fixes'])await db.exec(await fs.readFile(new URL('../../supabase/migrations/'+file+'.sql',import.meta.url),'utf8'));
+  for(const file of ['0064_admin_crm','0065_crm_contact_source','0066_crm_inquiry_status','0067_crm_inquiry_lost_status','0068_crm_inquiry_priority','0069_crm_calendar_calls','0070_crm_clients_and_calls','0071_crm_selected_property_options','0072_crm_audit_fixes','0088_crm_active_call_inquiry'])await db.exec(await fs.readFile(new URL('../../supabase/migrations/'+file+'.sql',import.meta.url),'utf8'));
   await rows("select set_config('test.actor_id',$1,false)",[admin]);
   const data={customer_name:'Audit Client',phone:'077 123 4567',call_status:'completed',direction:'incoming',call_notes:'Original requirement',called_at:'2026-12-23T04:30:00Z'};
   const first=await contact('record_call',null,data);
@@ -36,6 +36,16 @@ try {
   await contact('link_call',unlinked.id,{case_id:inquiry});
   equal((await rows('select case_id from crm_calls where id=$1',[unlinked.id]))[0].case_id,inquiry);
   equal((await contact('link_call',unlinked.id,{case_id:inquiry})).case_id,inquiry);
+  const heldLink=await contact('record_call',first.client_id,data);
+  const callCount=(await rows('select count(*)::int n from crm_calls'))[0].n;
+  await command('inquiry_status',inquiry,{inquiry_status:'On Hold'});
+  await rejects(()=>contact('record_call',first.client_id,{...data,case_id:inquiry}),/active inquiry/);
+  await rejects(()=>contact('link_call',heldLink.id,{case_id:inquiry}),/active inquiry/);
+  equal((await rows('select count(*)::int n from crm_calls'))[0].n,callCount);
+  equal((await rows('select case_id from crm_calls where id=$1',[heldLink.id]))[0].case_id,null);
+  await contact('update_call',followup.id,{...data,call_notes:'Existing history remains editable'});
+  await command('inquiry_status',inquiry,{inquiry_status:'Active'});
+  await rejects(()=>contact('record_call',null,{...data,phone:'0773335555',case_id:inquiry}),/existing client or agent/);
   await rejects(()=>command('close',inquiry,{stage:'closed_won',reason:'Done'}),/scheduled calls/);
   let revision=(await rows('select updated_at from crm_calls where id=$1',[unlinked.id]))[0].updated_at.toISOString();
   await contact('update_call',unlinked.id,{...data,call_status:'scheduled',called_at:'2026-12-25T05:30:00Z',call_notes:'Rescheduled and corrected',expected_updated_at:revision});
@@ -82,6 +92,7 @@ try {
   await rejects(()=>contact('link_call',future.id,{case_id:inquiry}),/Only Admin/);
   await rejects(()=>command('remove_option',inquiry,{option_id:option}),/Only Admin/);
   await rejects(()=>rows("select crm_mutate_v0071('reopen',$1,'{}')",[inquiry]),/permission denied/);
+  await rejects(()=>rows("select crm_contact_mutate_v0087('record_call',$1,'{}')",[first.client_id]),/permission denied/);
   equal((await rows('select * from crm_client_events')).length,0);
   await db.exec('reset role; set role anon');
   await rejects(()=>contact('record_call',null,data),/permission denied/);

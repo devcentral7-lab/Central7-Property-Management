@@ -51,7 +51,7 @@ try{
  assert.equal(await workspace.getByRole('link',{name:'Property Management',exact:true}).getAttribute('aria-current'),'true');
  await workspace.getByRole('link',{name:'Client CRM',exact:true}).focus();await page.keyboard.press('Enter');await page.getByRole('heading',{name:'Welcome back, Sherden',exact:true}).waitFor();
  assert.equal(await workspace.getByRole('link',{name:'Client CRM',exact:true}).getAttribute('aria-current'),'true');
- assert.equal(await workspace.getByRole('combobox').count(),0,'Workspace choices use branded navigation cards');
+ assert.equal(await workspace.getByRole('combobox').count(),0,'Workspace choices use the compact toggle');
  const sidebar=page.locator('aside:visible');assert.equal(await sidebar.getByRole('link',{name:'Properties',exact:true}).count(),0);
  assert.equal(await sidebar.getByRole('link',{name:'Inquiries',exact:true}).count(),1);assert.equal(await sidebar.locator('[aria-current="page"]').count(),1);
  assert.equal(await sidebar.locator('[aria-current="page"]').innerText(),'Dashboard');

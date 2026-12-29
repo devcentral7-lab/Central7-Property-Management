@@ -13,12 +13,13 @@ const bundle = path.join(out, 'calendar.cjs');
 await build({
   absWorkingDir: path.join(root, 'web'),
   tsconfigRaw: {},
-  stdin: { contents: `export {getCrmCalendar, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact} from './src/app/app/crm/actions'; export {loadAgentDirectory, manageDirectoryAgent} from './src/app/app/agents/directory-actions'; export {crmMonth, crmPhoneKey} from './src/lib/crm';`, resolveDir: path.join(root, 'web') },
+  stdin: { contents: `export {getCrmCalendar, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact} from './src/app/app/crm/actions'; export {loadAgentDirectory, manageDirectoryAgent} from './src/app/app/agents/directory-actions'; export {searchPropertyAgents} from './src/app/app/properties/agent-actions'; export {crmMonth, crmPhoneKey} from './src/lib/crm';`, resolveDir: path.join(root, 'web') },
   outfile: bundle, bundle: true, platform: 'node', format: 'cjs',
   plugins: [{ name: 'synthetic-database', setup(builder) {
-    builder.onResolve({ filter: /^(next\/cache|@\/lib\/auth|@\/lib\/supabase\/server)$/ }, ({path}) => ({path,namespace:'mock'}));
+    builder.onResolve({ filter: /^(next\/cache|next\/navigation|@\/lib\/auth|@\/lib\/supabase\/server)$/ }, ({path}) => ({path,namespace:'mock'}));
     builder.onLoad({filter:/.*/,namespace:'mock'}, ({path}) => ({contents:
       path === 'next/cache' ? 'export function revalidatePath(){}'
+        : path === 'next/navigation' ? 'export function unstable_rethrow(){}'
         : path === '@/lib/auth' ? "export async function requireProfile(){return {role:globalThis.__crmRole};}"
         : 'export async function createClient(){return globalThis.__crmDatabase;}'
     }));
@@ -28,7 +29,7 @@ await build({
     builder.onLoad({filter:/.*/,namespace:'source'}, async ({path:source}) => ({contents:await fs.readFile(source,'utf8'),loader:'ts',resolveDir:path.dirname(source)}));
   } }],
 });
-const {getCrmCalendar, crmMonth, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact, crmPhoneKey, loadAgentDirectory, manageDirectoryAgent} = createRequire(import.meta.url)(bundle);
+const {getCrmCalendar, crmMonth, getCrmHistory, searchCrmInquiries, searchCrmClients, mutateCrmContact, crmPhoneKey, loadAgentDirectory, manageDirectoryAgent, searchPropertyAgents} = createRequire(import.meta.url)(bundle);
 globalThis.__crmRole = 'Admin';
 const parent = {customer_name:'Test Client',phone:'0771234567',priority:'Normal',client_id:'client-1'};
 const call = (id, called_at) => ({id,case_id:null,client_id:'client-1',called_at,status:'scheduled',direction:'outgoing',crm_clients:parent});
@@ -120,7 +121,7 @@ for(const scope of ['client','call','inquiry']){
   assert.deepEqual(query.range,[100,150]);assert.ok(query.fields.includes('details'));
 }
 await searchCrmInquiries(id,'Rental',1);
-assert.deepEqual(queries.at(-1).filters,[['client_id','eq',id],['closed_at','is',null],['stage','neq','call'],['title','ilike','%Rental%']]);
+assert.deepEqual(queries.at(-1).filters,[['client_id','eq',id],['closed_at','is',null],['stage','neq','call'],['inquiry_status','eq','Active'],['title','ilike','%Rental%']]);
 assert.deepEqual(queries.at(-1).range,[25,50]);
 await searchCrmClients('077 123 4567');assert.ok(queries.at(-1).or.includes('phone_key.ilike.%94771234567%'));
 assert.equal(queries.at(-1).limit,10,'Client suggestions stay bounded');
@@ -155,24 +156,48 @@ console.log('CRM audit actions passed: paginated history, owner-scoped inquiries
 // before reaching Supabase, even when actions are called outside the UI.
 globalThis.__crmRole='Admin';queries=[];
 await loadAgentDirectory('077 123 4567','review',2);
-assert.equal(queries[0].table,'crm_clients');
-assert.deepEqual(queries[0].range,[25,49]);
-assert.deepEqual(queries[0].filters,[['call_type','eq','agent'],['agent_active','eq',true],['agent_phone_needs_review','eq',true]]);
-assert.ok(queries[0].or.includes('phone_key.ilike.%94771234567%'));
-assert.equal(queries[0].fields.includes('agent_import_data'),false);
-assert.equal(queries[1].rpc,'crm_agent_directory_summary');
-queries=[];await loadAgentDirectory('Example','archived',1);
-assert.deepEqual(queries[0].filters,[['call_type','eq','agent'],['agent_active','eq',false]]);
-const agentInput={name:' Example Agent ',company_name:' Company ',phone:'0771234567',phone_2:'',phone_verified:false,created_by:'forged',agent_import_data:{forged:true}};
+assert.equal(queries.length,1,'Directory pages use a single bounded projection RPC');
+assert.deepEqual(queries[0],{rpc:'crm_agent_directory',data:{p_query:'077 123 4567',p_status:'review',p_page:2,p_creator:null}});
+queries=[];await loadAgentDirectory('Example','blacklisted',1,id);
+assert.deepEqual(queries[0].data,{p_query:'Example',p_status:'blacklisted',p_page:1,p_creator:id});
+const agentInput={name:' Example Agent ',company_name:' Company ',phone:'0771234567',phone_2:'',phone_verified:false,blacklisted:true,created_by:'forged',agent_import_data:{forged:true}};
 assert.equal((await manageDirectoryAgent('create',null,agentInput)).ok,true);
 assert.equal(queries.at(-1).rpc,'crm_manage_agent');
-assert.deepEqual(queries.at(-1).data,{p_action:'create',p_id:null,p_data:{name:'Example Agent',company_name:'Company',phone:'0771234567',phone_2:'',phone_verified:false}});
+assert.deepEqual(queries.at(-1).data,{p_action:'create',p_id:null,p_data:{name:'Example Agent',company_name:'Company',phone:'0771234567',phone_2:'',phone_verified:false,blacklisted:true}});
+globalThis.__crmRole='User';
+const {blacklisted: _blacklisted,...userAgentInput}=agentInput;
+assert.equal((await manageDirectoryAgent('create',null,userAgentInput)).ok,true);
+await loadAgentDirectory('Example','all',1,id);
 const beforeInvalidAgent=queries.length;
 assert.equal((await manageDirectoryAgent('update',id,agentInput)).ok,false,'Revision is mandatory');
 assert.equal((await manageDirectoryAgent('create',null,{...agentInput,phone:'invalid'})).ok,false);
 assert.equal((await manageDirectoryAgent('delete',id,agentInput)).ok,false);
+assert.equal((await manageDirectoryAgent('archive',id,{expected_updated_at:'2026-12-29T00:00:00Z'})).ok,false);
+assert.equal((await manageDirectoryAgent('create',null,{...agentInput,blacklisted:'yes'})).ok,false);
+assert.equal((await manageDirectoryAgent('create',null,agentInput)).ok,false,'User calls cannot supply blacklist changes');
+assert.equal((await manageDirectoryAgent('set_active',id,{active:false,expected_updated_at:'2026-12-29T00:00:00Z'})).ok,false);
+await assert.rejects(()=>loadAgentDirectory('Example','all',1,'forged'),/valid user filter/);
 globalThis.__crmRole='Staff';
 assert.equal((await manageDirectoryAgent('create',null,agentInput)).ok,false);
-await assert.rejects(()=>loadAgentDirectory('Example','all',1),/Admin only/);
+await assert.rejects(()=>loadAgentDirectory('Example','all',1),/Staff only/);
 assert.equal(queries.length,beforeInvalidAgent,'Invalid and unauthorized directory requests must not reach Supabase');
+globalThis.__crmRole='Admin';
+assert.equal((await manageDirectoryAgent('set_active',id,{active:false,expected_updated_at:'2026-12-29T00:00:00Z',blacklisted:false})).ok,true);
+assert.deepEqual(queries.at(-1).data,{p_action:'set_active',p_id:id,p_data:{active:false,expected_updated_at:'2026-12-29T00:00:00Z'}});
 console.log('Agent directory actions passed: bounded reads, archive filters, minimal projections, input validation, trusted fields and Admin access.');
+
+queries=[];
+const agentSuggestions=[{id,name:'Example Agent',company_name:'Agency',phone:'0771234567',phone_2:'',needs_review:false}];
+globalThis.__crmDatabase={rpc(name,data){queries.push({name,data});return Promise.resolve({data:agentSuggestions,error:null});}};
+for(const role of ['Admin','User']){
+ globalThis.__crmRole=role;
+ assert.deepEqual(await searchPropertyAgents('  Example  '),{ok:true,data:agentSuggestions});
+ assert.deepEqual(queries.at(-1),{name:'search_property_agents',data:{p_query:'Example'}});
+}
+await searchPropertyAgents('x'.repeat(150));assert.equal(queries.at(-1).data.p_query.length,100);
+const beforeInvalidLookup=queries.length;
+assert.deepEqual(await searchPropertyAgents('   '),{ok:true,data:[]});
+assert.equal((await searchPropertyAgents(null)).ok,false);
+for(const role of ['Social Media Manager','Partner']){globalThis.__crmRole=role;assert.equal((await searchPropertyAgents('Example')).ok,false);}
+assert.equal(queries.length,beforeInvalidLookup,'Disallowed roles, invalid input and blank searches do not reach Supabase');
+console.log('Property agent lookup actions passed: Admin/User access, restricted roles, blank searches, input bounds and RPC projection.');

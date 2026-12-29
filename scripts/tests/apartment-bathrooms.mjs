@@ -19,7 +19,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,plat
       source.endsWith('/auth')?"export async function requireProfile(){return {id:'admin',role:'Admin',display_name:'Admin'};}":
       source.endsWith('/audit')?'export async function logAudit(value){globalThis.audit=value;}':
       source.endsWith('/lookup-cache')?'export const LOOKUP_CACHE_TAG="test";':
-      source.endsWith('/form-options')?"export const loadFormOptions=async()=>({contactTypes:['Direct'],propertyTypes:['Apartment','House','Land'],opportunityTypes:['Sell'],currencies:['LKR'],statuses:['Active'],amenities:[],amenityOptions:[],platforms:[]});":
+      source.endsWith('/form-options')?"export const loadFormOptions=async()=>({contactTypes:['Direct','Partner'],propertyTypes:['Apartment','House','Land'],opportunityTypes:['Sell'],currencies:['LKR'],statuses:['Active'],amenities:[],amenityOptions:[],platforms:[]});":
       source.endsWith('/cities-server')?"export const loadCities=async()=>['Kandy'];":
       source.endsWith('/complexes-server')?'export const loadComplexOptions=async()=>[];':
       source.endsWith('/photos')?'export const isDriveConfigured=()=>true;export async function getOrCreatePropertyFolder(){};export const listPropertyPhotos=async()=>[];export async function downloadPhoto(){throw Error("No images");}':
@@ -65,3 +65,9 @@ assert.equal((await api.updateProperty(form('1','2','5','House'))).ok,true);asse
 let extracted=api.normalizeExtractedFields({property_type:'Apartment',common_bathrooms:1,attached_bathrooms:2,bathrooms:99});assert.equal(extracted.bathrooms,'3');
 extracted=api.normalizeExtractedFields({property_type:'Apartment',bathrooms:3});assert.equal(extracted.common_bathrooms,undefined);assert.equal(extracted.attached_bathrooms,undefined);
 console.log('Apartment bathrooms passed: actual create/edit storage and totals, zero/partial/legacy counts, validation before writes, house compatibility, details, audit, PDF, Excel and AI normalization.');
+const agentForm=form('1','2');agentForm.set('contact_type','Partner');agentForm.set('contact_agent_id','11111111-1111-4111-8111-111111111111');
+assert.equal((await api.updateProperty(agentForm)).ok,true);assert.equal(property.contact_agent_id,'11111111-1111-4111-8111-111111111111');
+assert.equal(api.diffPropertyFields({contact_agent_id:null},property).some(field=>field.field==='contact_agent_id'),false,'Internal contact IDs stay out of readable history');
+writes=[];agentForm.set('contact_agent_id','forged');assert.equal((await api.updateProperty(agentForm)).ok,false);assert.equal(writes.length,0);
+agentForm.set('contact_type','Direct');assert.equal((await api.updateProperty(agentForm)).ok,true);assert.equal(property.contact_agent_id,null);
+console.log('Property agent identity passed: save payload, UUID validation, contact-type clearing and readable history.');

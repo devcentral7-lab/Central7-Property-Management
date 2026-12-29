@@ -83,6 +83,7 @@ export default async function AppLayout({
               { href: "/app/finance", label: "Finance", icon: "finance" },
             ] as SidebarNavItem[])
           : []),
+        ...(!isAdmin ? ([{ href: "/app/agents", label: "Agents", icon: "agents" }] as SidebarNavItem[]) : []),
         ...(socialOk
           ? ([
               {

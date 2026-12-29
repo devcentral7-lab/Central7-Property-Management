@@ -16,6 +16,7 @@ const mocks={
  cities:`export const useCities=()=>['Colombo 02','Kandy'];`,
  cityAction:`export const ensureCity=async(city)=>({ok:true,city});`,
  complex:`export async function getApartmentComplexAmenities(id){(window.complexReads??=[]).push(id);const behavior=window.complexBehavior?.[id]??{};await new Promise(resolve=>setTimeout(resolve,behavior.delay??0));return behavior.error?{ok:false,error:'Synthetic complex failure'}:{ok:true,data:window.complexAmenities[id]??[]};}`,
+ agents:`export async function searchPropertyAgents(term){window.agentSearches.push(term);const behavior=window.agentBehavior?.[term]??{};await new Promise(resolve=>setTimeout(resolve,behavior.delay??0));return behavior.error?{ok:false,error:'Synthetic agent search failure'}:{ok:true,data:window.agentRows.filter(a=>[a.name,a.company_name,a.phone].some(v=>v.toLowerCase().includes(term.toLowerCase())))};}`,
  actions:`import {UnrecognizedActionError} from 'next/dist/client/components/unrecognized-action-error';export async function createProperty(){window.normalCreates++;return {ok:true};}export async function createPropertyForAttachmentUpload(data){window.requiredImage=data.get('required_image')?.name;if(window.staleCreate)throw new UnrecognizedActionError('Server action not found.');window.savedFields=Object.fromEntries(data);window.creates++;return {ok:true,data:{id:'property-1',ref_no:'C7-101'}};}export const extractPropertyFromParagraph=async()=>({ok:false,error:'Not used'});export const updateProperty=async(data)=>{if(window.staleEdit)throw new UnrecognizedActionError('Server action not found.');if(window.failEdit)throw Error('Synthetic edit failure');window.savedFields=Object.fromEntries(data);window.updates++;return {ok:true};};`,
  photo:`import {UnrecognizedActionError} from 'next/dist/client/components/unrecognized-action-error';export async function uploadPropertyPhotosAction(){window.photos++;if(window.stalePhoto)throw new UnrecognizedActionError('Server action not found.');return window.failPhoto?{ok:false,error:'Synthetic photo failure'}:{ok:true};}`,
  upload:`export async function uploadPropertyDocument(refNo,document){window.uploads.push({refNo,id:document.id,name:document.file.name,category:document.category});if(window.failDoc===document.file.name)throw Error('Synthetic upload failure');if(!window.documents.some(d=>d.id===document.id))window.documents.push({id:document.id,file_name:document.file.name,category:document.category,status:'ready',size_bytes:document.file.size,uploaded_by_name:'Owner',created_at:'2026-12-23T04:00:00Z'});}`,
@@ -24,6 +25,7 @@ const mocks={
 await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js'),bundle:true,format:'iife',jsx:'automatic',nodePaths:[path.join(root,'web/node_modules')],tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}},
  stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {SOCIAL_MEDIA_PLATFORMS} from '@/lib/constants';import {PropertyForm} from '${path.join(root,'web/src/app/app/properties/new/property-form.tsx').replaceAll('\\','/')}';import {PropertyDocumentsPanel} from '${path.join(root,'web/src/app/app/properties/property-documents-panel.tsx').replaceAll('\\','/')}';
  window.creates=0;window.normalCreates=0;window.photos=0;window.updates=0;window.uploads=[];window.documents=[];window.router={push:(url)=>window.navigation=url,replace:()=>{},refresh:()=>{}};
+ window.agentSearches=[];window.agentRows=[{id:'alpha',name:'Agent Alpha',company_name:'First Agency',phone:'077 987 6543',phone_2:'+94 77 444 5555',needs_review:false},{id:'beta',name:'Agent Beta',company_name:'Second Agency',phone:'0778889990',phone_2:'',needs_review:true}];
  const options={propertyTypes:['House','Land','Apartment'],opportunityTypes:['Sell','Rent Out'],contactTypes:['Direct','Partner'],currencies:['LKR','USD'],statuses:['Active'],amenities:['Gym','Swimming Pool','Generator'],amenityOptions:[],platforms:[...SOCIAL_MEDIA_PLATFORMS],furnished:['Not Furnished'],statusChangeOptions:[]};
  const complexes=[{id:'complex-a',name:'First Complex'},{id:'complex-b',name:'Second Complex'},{id:'complex-empty',name:'Empty Complex'}];window.complexAmenities={'complex-a':['gym','Swimming Pool','Private rooftop'],'complex-b':['Generator']};
  const values={property_type:'Land',opportunity_type:'Sell',contact_type:'Direct',contact_name:'Test Owner',contact_phone_1:'0771234567',city:'Colombo 02',land_size_perch:'10',price_total:'10000000',currency:'LKR'};
@@ -33,7 +35,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js')
  plugins:[{name:'synthetic-services',setup(builder){
   builder.onResolve({filter:/^react(?:-dom)?(?:\/.*)?$/},args=>({path:webRequire.resolve(args.path),namespace:'source'}));
   builder.onResolve({filter:/^(next\/navigation|@\/)|^\.\/document-actions$/},args=>{
-   const name=args.path==='next/navigation'?'navigation':args.path.endsWith('/cities-context')?'cities':args.path.endsWith('/cities/actions')?'cityAction':args.path==='@/app/app/actions'?'actions':args.path.endsWith('/complex-actions')?'complex':args.path.endsWith('/photo-actions')?'photo':args.path.endsWith('/upload-property-document')?'upload':args.path.endsWith('document-actions')?'documents':null;
+   const name=args.path==='next/navigation'?'navigation':args.path.endsWith('/cities-context')?'cities':args.path.endsWith('/cities/actions')?'cityAction':args.path==='@/app/app/actions'?'actions':args.path.endsWith('/complex-actions')?'complex':args.path.endsWith('/agent-actions')?'agents':args.path.endsWith('/photo-actions')?'photo':args.path.endsWith('/upload-property-document')?'upload':args.path.endsWith('document-actions')?'documents':null;
    if(name)return {path:name,namespace:'mock'};
    if(args.path.startsWith('@/')){const source=path.join(root,'web/src',args.path.slice(2));return {path:source+(existsSync(source+'.tsx')?'.tsx':'.ts'),namespace:'source'};}
   });
@@ -48,6 +50,50 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CR
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(10000);
  const base='http://127.0.0.1:'+server.address().port;
+ await page.goto(base);
+ await page.locator('select[name="contact_type"]').selectOption('Partner');
+ const agentName=page.getByRole('combobox',{name:'Name of Contact',exact:true});
+ await agentName.fill('First Agency');
+ await page.getByRole('option',{name:/Agent Alpha/}).waitFor();
+ await agentName.press('ArrowDown');await agentName.press('Enter');
+ assert.equal(await agentName.inputValue(),'Agent Alpha');
+ assert.equal(await page.locator('input[name="contact_phone_1"]').inputValue(),'0779876543');
+ assert.equal(await page.locator('input[name="contact_phone_2"]').inputValue(),'+94774445555');
+ assert.equal(await page.locator('input[name="contact_agent_id"]').inputValue(),'alpha','Selection keeps the agent identity for the save-time blacklist check');
+ await page.locator('input[name="contact_phone_1"]').fill('0779876540');
+ assert.equal(await page.locator('input[name="contact_agent_id"]').inputValue(),'','Manual phone corrections clear the selected identity');
+ await agentName.fill('First Agency');await page.getByRole('option',{name:/Agent Alpha/}).click();
+ await page.locator('input[name="contact_email"]').fill('old@example.com');
+ await page.locator('input[name="agent_ref_no"]').fill('OLD-REF');
+ await agentName.fill('Agent Beta');
+ assert.equal(await page.locator('input[name="contact_phone_1"]').inputValue(),'','Editing a chosen name clears the old contact');
+ await page.getByRole('option',{name:/Agent Beta/}).click();
+ assert.equal(await page.locator('input[name="contact_phone_1"]').inputValue(),'0778889990');
+ assert.equal(await page.locator('input[name="contact_phone_2"]').inputValue(),'');
+ assert.equal(await page.locator('input[name="contact_email"]').inputValue(),'');
+ assert.equal(await page.locator('input[name="agent_ref_no"]').inputValue(),'');
+ assert.equal(await page.locator('form').evaluate(form=>new FormData(form).get('contact_name')),'Agent Beta');
+ assert.equal(await page.locator('form').evaluate(form=>new FormData(form).get('contact_agent_id')),'beta');
+ await page.locator('select[name="contact_type"]').selectOption('Direct');
+ assert.equal(await page.getByRole('listbox',{name:'Agent suggestions'}).count(),0);
+ assert.equal(await page.locator('input[name="contact_phone_1"]').inputValue(),'');
+ assert.equal(await page.locator('input[name="contact_agent_id"]').inputValue(),'');
+ await page.locator('select[name="contact_type"]').selectOption('Partner');
+ await page.evaluate(()=>window.agentBehavior={'Agent Alpha':{delay:700}});
+ await agentName.fill('Agent Alpha');await page.waitForFunction(()=>window.agentSearches.includes('Agent Alpha'));
+ await agentName.fill('Agent Beta');await page.getByRole('option',{name:/Agent Beta/}).waitFor();
+ await page.waitForTimeout(750);assert.equal(await page.getByRole('option',{name:/Agent Alpha/}).count(),0,'Late responses cannot overwrite the current search');
+ await agentName.press('Escape');assert.equal(await page.getByRole('listbox',{name:'Agent suggestions'}).count(),0);
+ await page.evaluate(()=>window.agentBehavior={Failure:{error:true}});
+ await agentName.fill('Failure');await page.getByRole('alert').filter({hasText:'Synthetic agent search failure'}).waitFor();
+ await agentName.fill('New manual agent');await page.getByText('No agents found. Enter contact details manually.',{exact:true}).waitFor();
+ await page.locator('input[name="contact_phone_1"]').fill('0771112223');
+ assert.equal(await agentName.inputValue(),'New manual agent');
+ await page.setViewportSize({width:390,height:844});await agentName.fill('Agent');await page.getByRole('option',{name:/Agent Beta/}).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.getByRole('listbox',{name:'Agent suggestions'}).screenshot({path:path.join(out,'property-agent-suggestions-mobile.png')});
+ await page.setViewportSize({width:1440,height:1000});
+ console.log('Property agent search passed: company/name suggestions, keyboard selection, both phones, safe contact switching, stale responses, errors, manual entry and mobile layout.');
  await page.goto(base);
  await page.locator('input[name="do_not_publish"]').uncheck();
  await page.getByRole('checkbox',{name:'Website',exact:true}).check();

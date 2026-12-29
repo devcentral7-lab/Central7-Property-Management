@@ -4,46 +4,37 @@ import { revalidatePath } from "next/cache";
 import { requireProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { crmPhoneKey } from "@/lib/crm";
-import { AGENT_FILTERS, type AgentDirectoryCommand, type AgentDirectoryData, type AgentDirectoryResult, type AgentFilter, type DirectoryAgent } from "@/lib/agent-directory";
+import { AGENT_FILTERS, type AgentDirectoryCommand, type AgentDirectoryData, type AgentDirectoryResult, type AgentFilter } from "@/lib/agent-directory";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COLUMNS = "id, customer_name, company_name, phone, phone_2, agent_active, agent_phone_needs_review, updated_at";
-async function requireAdmin() {
+async function requireStaff() {
   const profile = await requireProfile();
-  if (profile.role !== "Admin") throw new Error("Admin only");
+  if (profile.role !== "Admin" && profile.role !== "User") throw new Error("Staff only");
+  return profile;
 }
 function errorMessage(error: unknown) {
   const text = error && typeof error === "object" && "message" in error ? String(error.message) : "Could not save agent changes.";
   if (/already belongs|phone_key.*unique/i.test(text)) return "This phone number belongs to an existing contact. Edit that contact instead.";
-  if (/agent_active|crm_manage_agent|crm_agent_directory_summary/i.test(text)) return "Agent management setup is pending. Apply database migration 0086_agent_directory_management.sql.";
+  if (/agent_blacklisted|crm_manage_agent|crm_agent_directory/i.test(text)) return "Agent management setup is pending. Apply database migrations through 0090_admin_agent_status_controls.sql.";
   return text;
 }
 
-export async function loadAgentDirectory(q: string, filter: AgentFilter, page: number): Promise<AgentDirectoryData> {
-  await requireAdmin();
+export async function loadAgentDirectory(q: string, filter: AgentFilter, page: number, creator = ""): Promise<AgentDirectoryData> {
+  await requireStaff();
   if (!AGENT_FILTERS.includes(filter)) throw new Error("Invalid agent filter");
+  if (creator && !UUID.test(creator)) throw new Error("Choose a valid user filter");
   const currentPage = Number.isInteger(page) && page > 0 ? Math.min(page, 10000) : 1;
   const supabase = await createClient();
-  let query = supabase.from("crm_clients").select(COLUMNS, { count: "exact" }).eq("call_type", "agent");
-  if (filter !== "all") query = query.eq("agent_active", filter !== "archived");
-  if (filter === "review") query = query.eq("agent_phone_needs_review", true);
-  const term = q.replace(/[^\p{L}\p{N} +@.-]/gu, " ").trim().slice(0, 100);
-  if (term) {
-    const key = crmPhoneKey(term);
-    query = query.or(`customer_name.ilike.%${term}%,company_name.ilike.%${term}%,phone.ilike.%${term}%,phone_2.ilike.%${term}%` + (key.length >= 2 ? `,phone_key.ilike.%${key}%` : ""));
-  }
-  const [list, summary] = await Promise.all([
-    query.order("customer_name").order("id").range((currentPage - 1) * 25, currentPage * 25 - 1),
-    supabase.rpc("crm_agent_directory_summary"),
-  ]);
-  if (list.error || summary.error) throw new Error(errorMessage(list.error ?? summary.error));
-  return { rows: (list.data ?? []) as DirectoryAgent[], total: list.count ?? 0, stats: summary.data };
+  const { data, error } = await supabase.rpc("crm_agent_directory", { p_query: q.trim().slice(0, 100), p_status: filter, p_page: currentPage, p_creator: creator || null });
+  if (error) throw new Error(errorMessage(error));
+  return data as AgentDirectoryData;
 }
 
 export async function manageDirectoryAgent(command: AgentDirectoryCommand, id: string | null, input: Record<string, unknown>): Promise<AgentDirectoryResult> {
   try {
-    await requireAdmin();
-    if (!["create", "update", "archive", "restore"].includes(command)) throw new Error("Invalid agent action");
+    const profile = await requireStaff();
+    if (!["create", "update", "archive", "restore", "set_active"].includes(command)) throw new Error("Invalid agent action");
+    if (["archive", "restore", "set_active"].includes(command) && profile.role !== "Admin") throw new Error("Only Admins can activate or deactivate agents");
     if (command !== "create" && (!id || !UUID.test(id))) throw new Error("Invalid agent");
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid agent details");
     const data: Record<string, unknown> = {};
@@ -64,6 +55,15 @@ export async function manageDirectoryAgent(command: AgentDirectoryCommand, id: s
       }
       if (typeof input.phone_verified !== "boolean") throw new Error("Invalid phone verification.");
       data.phone_verified = input.phone_verified;
+      if (input.blacklisted !== undefined) {
+        if (profile.role !== "Admin") throw new Error("Only Admins can change agent blacklist status");
+        if (typeof input.blacklisted !== "boolean") throw new Error("Invalid blacklist status.");
+        data.blacklisted = input.blacklisted;
+      }
+    }
+    if (command === "set_active") {
+      if (typeof input.active !== "boolean") throw new Error("Choose a valid activation status.");
+      data.active = input.active;
     }
     const supabase = await createClient();
     const { error } = await supabase.rpc("crm_manage_agent", { p_action: command, p_id: command === "create" ? null : id, p_data: data });

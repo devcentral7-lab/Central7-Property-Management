@@ -229,28 +229,17 @@ function WorkspaceSwitcher({ crm, compact = false }: { crm: boolean; compact?: b
     <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16l-4-4M20 17H4l4 4" /></svg>
   </Link>;
   const workspaces = [
-    { href: "/app", label: "Property Management", icon: "folder" as const, active: !crm },
-    { href: "/app/crm", label: "Client CRM", icon: "users" as const, active: crm },
+    { href: "/app", label: "Property Management", shortLabel: "Properties", active: !crm },
+    { href: "/app/crm", label: "Client CRM", shortLabel: "CRM", active: crm },
   ];
-  return <div role="group" aria-label="Switch workspace">
-    <p className="mb-2.5 px-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/40">Your workspace</p>
-    <div className="space-y-1 rounded-2xl border border-white/[0.08] bg-black/15 p-1.5">
+  return <div role="group" aria-label="Switch workspace" className="flex rounded-xl border border-white/10 bg-black/15 p-1">
       {workspaces.map((workspace) => <Link key={workspace.href} href={workspace.href} prefetch={false}
-        aria-label={workspace.label} aria-current={workspace.active ? "true" : undefined}
-        className={`group flex min-h-12 items-center gap-2.5 rounded-xl border px-2.5 py-2.5 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] ${workspace.active
-          ? "border-white/10 bg-white/[0.08] text-white shadow-sm"
-          : "border-transparent text-white/55 hover:bg-white/[0.04] hover:text-white"}`}>
-        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${workspace.active ? "bg-[var(--brand)] text-white shadow-sm" : "bg-white/[0.05] text-white/50 group-hover:text-white/80"}`}>
-          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4">{icons[workspace.icon]}</svg>
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[11px] font-semibold leading-snug">{workspace.label}</span>
-          {workspace.active ? <span className="mt-0.5 block text-[10px] font-medium text-white/40">Current workspace</span> : null}
-        </span>
-        {workspace.active ? <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5 shrink-0 text-white/70"><path strokeLinecap="round" strokeLinejoin="round" d="m3.5 8 3 3 6-6" /></svg>
-          : <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-3.5 w-3.5 shrink-0 text-white/25 transition group-hover:translate-x-0.5 group-hover:text-white/70"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8h10m-4-4 4 4-4 4" /></svg>}
+        aria-label={workspace.label} title={workspace.label} aria-current={workspace.active ? "true" : undefined}
+        className={`flex h-9 flex-1 items-center justify-center rounded-lg px-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] ${workspace.active
+          ? "bg-[var(--brand)] text-white shadow-sm"
+          : "text-white/60 hover:bg-white/[0.06] hover:text-white"}`}>
+        {workspace.shortLabel}
       </Link>)}
-    </div>
   </div>;
 }
 
@@ -269,7 +258,7 @@ function NavPanel({
 }) {
   return (
     <>
-      <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-4">
+      <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {items.map((item) => {
           const active = isActive(pathname, searchParams, item);
           return (

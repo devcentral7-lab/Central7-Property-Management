@@ -24,6 +24,8 @@ import type { QueuedPropertyDocument } from "@/lib/property-documents";
 import { uploadPropertyDocument } from "@/lib/upload-property-document";
 import { isImageMime } from "@/lib/drive/constants";
 import { getApartmentComplexAmenities } from "@/app/app/properties/complex-actions";
+import { PropertyAgentSearch } from "./property-agent-search";
+import type { PropertyAgentSuggestion } from "@/lib/property-agent";
 
 export type ComplexOption = { id: string; name: string };
 
@@ -33,6 +35,7 @@ const EMPTY: PropertyFormValues = {
   agent_ref_no: "",
   contact_type: "",
   contact_name: "",
+  contact_agent_id: "",
   contact_phone_1: "",
   contact_phone_2: "",
   contact_email: "",
@@ -179,6 +182,7 @@ function PropertyFormInner({
       Object.entries(initialValues ?? {}).map(([k, v]) => [k, v ?? ""]),
     ),
   }));
+  const selectedContactAgent = useRef<PropertyAgentSuggestion | null>(null);
   const [paragraph, setParagraph] = useState("");
   const [aiMessage, setAiMessage] = useState<string | null>(null);
   const [aiError, setAiError] = useState(false);
@@ -234,7 +238,16 @@ function PropertyFormInner({
   function setField(name: string, value: string) {
     if (name === "amenities") inheritedAmenities.current.extras = [];
     clearAiHighlight(name);
-    setValues((prev) => ({ ...prev, [name]: value }));
+    const clearAgent = selectedContactAgent.current && (name === "contact_name" || name === "contact_type");
+    const clearIdentity = ["contact_name", "contact_type", "contact_phone_1", "contact_phone_2"].includes(name);
+    if (clearIdentity) selectedContactAgent.current = null;
+    setValues((prev) => ({ ...prev, ...(clearAgent ? { contact_phone_1: "", contact_phone_2: "", contact_email: "", agent_ref_no: "" } : {}), ...(clearIdentity ? { contact_agent_id: "" } : {}), [name]: value }));
+  }
+
+  function selectContactAgent(agent: PropertyAgentSuggestion) {
+    selectedContactAgent.current = agent;
+    for (const field of ["contact_name", "contact_phone_1", "contact_phone_2", "contact_email", "agent_ref_no"]) clearAiHighlight(field);
+    setValues(prev => ({ ...prev, contact_agent_id: agent.id, contact_name: agent.name, contact_phone_1: phoneOnly(agent.phone), contact_phone_2: phoneOnly(agent.phone_2), contact_email: "", agent_ref_no: "" }));
   }
 
   function markAiFilled(names: string[]) {
@@ -697,6 +710,7 @@ function PropertyFormInner({
         </FormSection>
 
         <FormSection step={2} title="Contact Details">
+          <input type="hidden" name="contact_agent_id" value={isPartner ? values.contact_agent_id : ""} />
           <div className={grid3}>
             <Field label="Contact Type" required>
               <select required {...bind("contact_type")}>
@@ -708,9 +722,10 @@ function PropertyFormInner({
                 ))}
               </select>
             </Field>
-            <Field label="Name of Contact" required>
+            {isPartner ? <PropertyAgentSearch value={values.contact_name} className={fieldClass("contact_name")}
+              onChange={name => setField("contact_name", name)} onSelect={selectContactAgent} /> : <Field label="Name of Contact" required>
               <input required {...bind("contact_name")} autoComplete="off" />
-            </Field>
+            </Field>}
             <Field label="Contact No 1" required>
               <input
                 type="tel"

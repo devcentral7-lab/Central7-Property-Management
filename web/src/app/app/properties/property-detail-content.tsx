@@ -69,7 +69,7 @@ export async function loadPropertyDetail(refNoRaw: string) {
 
   return {
     property: socialOnly
-      ? { ...property, internal_comments: null, contact_name: null, contact_phone_1: null, contact_phone_2: null, contact_email: null, contact_type: null }
+      ? { ...property, internal_comments: null, contact_name: null, contact_phone_1: null, contact_phone_2: null, contact_email: null, contact_type: null, contact_agent_id: null }
       : property,
     lastPlatforms: (lastEvent?.requested_platforms ?? []) as string[],
     details,

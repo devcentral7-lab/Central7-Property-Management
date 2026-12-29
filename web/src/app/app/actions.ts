@@ -175,6 +175,8 @@ async function buildPropertyPayload(formData: FormData) {
   }
 
   const complexId = str(formData.get("apartment_complex_id"));
+  const contactAgentId = contactType === "Partner" ? str(formData.get("contact_agent_id")) : "";
+  if (contactAgentId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contactAgentId)) throw new Error("Select a valid agent.");
   const mapsLink = parseMapsLink(str(formData.get("location_url")));
   if (!mapsLink.ok) throw new Error(mapsLink.error);
 
@@ -182,6 +184,7 @@ async function buildPropertyPayload(formData: FormData) {
     row: {
       contact_type,
       contact_name: contactName,
+      contact_agent_id: contactAgentId || null,
       contact_phone_1: contact1,
       contact_phone_2: str(formData.get("contact_phone_2")) || null,
       contact_email: str(formData.get("contact_email")) || null,

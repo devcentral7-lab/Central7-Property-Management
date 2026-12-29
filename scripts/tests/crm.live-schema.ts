@@ -20,6 +20,8 @@ try {
     not has_function_privilege('authenticated','public.crm_mutate_v0083(text,uuid,jsonb)','execute') and not has_function_privilege('authenticated','public.crm_contact_mutate_v0083(text,uuid,jsonb)','execute') private_sale_wrappers,
     position('Complete the sale from the Legal section' in pg_get_functiondef('public.crm_mutate(text,uuid,jsonb)'::regprocedure))>0 sale_completion_gate,
     not has_function_privilege('authenticated','public.crm_mutate_v0071(text,uuid,jsonb)','execute') private_legacy_rpc,
+    not has_function_privilege('authenticated','public.crm_contact_mutate_v0087(text,uuid,jsonb)','execute') private_active_link_wrapper,
+    position('Choose an active inquiry' in pg_get_functiondef('public.crm_contact_mutate(text,uuid,jsonb)'::regprocedure))>0 active_call_link_guard,
     not has_function_privilege('anon','public.crm_contact_mutate(text,uuid,jsonb)','execute') anonymous_blocked,
     has_function_privilege('authenticated','public.crm_contact_mutate(text,uuid,jsonb)','execute') authenticated_rpc,
     (select bool_and(relrowsecurity) from pg_class where oid=any(array['public.crm_clients'::regclass,'public.crm_calls'::regclass,'public.crm_cases'::regclass,'public.crm_client_events'::regclass])) row_security,

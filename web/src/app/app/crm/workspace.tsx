@@ -73,6 +73,7 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
   const [callTime, setCallTime] = useState(crmDateInput(now));
   const [callType, setCallType] = useState<CrmCallType>("direct");
   const [selectedClient, setSelectedClient] = useState<CrmContactSuggestion | null>(null);
+  const [linkExistingInquiry, setLinkExistingInquiry] = useState(false);
   const [callPhone, setCallPhone] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
   const [contact, setContact] = useState<CrmContactSelection | null>(initialContact);
@@ -93,6 +94,7 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
     setCallTime(localTime);
     setSelectedClient(client ?? null); setCallPhone(client?.phone ?? ""); setContact(null); setNotice(null); setNewCall(true);
     setCallType(client?.call_type ?? "direct");
+    setLinkExistingInquiry(false);
   }
   function selectCaller(client: CrmContactSuggestion | null) {
     setSelectedClient(client);
@@ -100,7 +102,7 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
     else if (selectedClient) setCallPhone("");
   }
   function changeCallType(type: CrmCallType) {
-    setCallType(type); setSelectedClient(null); setCallPhone(""); setNotice(null);
+    setCallType(type); setSelectedClient(null); setCallPhone(""); setNotice(null); setLinkExistingInquiry(false);
   }
   function closeCall() {
     setNewCall(false);
@@ -185,12 +187,17 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
     <PopupDialog open={newCall} title="Record Phone Call" busy={pending} onClose={closeCall} size="lg">
       <form className="space-y-4 p-5" onSubmit={(event) => {
         const data = values(event);
+        if (linkExistingInquiry && (!selectedClient || !data.case_id)) {
+          setNotice({ error: true, text: "Select an existing client or agent and an active inquiry." });
+          return;
+        }
         const calledAt = crmDateIso(data.called_at);
         const scheduled = Date.parse(calledAt) > Date.now() + 60_000;
         const payload = { ...data, called_at: calledAt, call_status: scheduled ? "scheduled" : "completed", direction: scheduled ? "outgoing" : "incoming" };
         runContact("record_call", selectedClient?.id ?? null, payload, closeCall);
       }}>
         <div role="group" aria-label="Call type" className="flex rounded-xl bg-[var(--bg)] p-1">{(['direct', 'agent'] as const).map((type) => <button key={type} type="button" disabled={pending} aria-pressed={callType === type} onClick={() => { if (type !== callType) changeCallType(type); }} className={'flex-1 rounded-lg px-3 py-2 text-sm font-semibold ' + (callType === type ? 'bg-white shadow-sm text-[var(--brand-deep)]' : 'text-[var(--muted)]')}>{type === "direct" ? "Client Call" : "Agent Call"}</button>)}</div>
+        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" disabled={pending} checked={linkExistingInquiry} onChange={event => setLinkExistingInquiry(event.target.checked)} className="h-4 w-4 accent-[var(--brand)]" />Link to Existing Inquiry</label>
         <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
           <input type="hidden" name="call_type" value={callType} />
           <CallerName key={callType} callType={callType} selected={selectedClient} onSelect={selectCaller} />
@@ -198,12 +205,16 @@ export function CrmWorkspace({ rows, total, detail, tab, q, page, view = "calend
           {selectedClient?.agent_phone_needs_review ? <p className="text-xs text-amber-800 sm:col-span-2">This imported contact number needs verification. Correct it in the agent&apos;s details before recording the call.</p> : null}
           <Field label="Property Ref No (Optional)"><input name="ref_no" placeholder="C7-7983" maxLength={30} className={fieldClass} /></Field>
           <ContactSourceField key={`${callType}-${selectedClient?.id ?? "new"}`} value={selectedClient?.contact_source} />
-          {selectedClient ? <div className="sm:col-span-2"><ExistingInquiryPicker key={selectedClient.id} clientId={selectedClient.id} /></div> : null}
           <Field label="Call Time (Sri Lanka)"><input name="called_at" type="datetime-local" value={callTime} onChange={(event) => setCallTime(event.target.value)} required className={fieldClass} /></Field>
+          {linkExistingInquiry ? <div className="sm:col-span-2">
+            {selectedClient
+              ? <ExistingInquiryPicker key={selectedClient.id} clientId={selectedClient.id} required />
+              : <p className="text-sm text-[var(--muted)]">Select an existing client or agent from the name suggestions above.</p>}
+          </div> : null}
           <div className="sm:col-span-2"><Field label="Call Notes"><textarea name="call_notes" rows={3} maxLength={8000} className={fieldClass} /></Field></div>
         </fieldset>
         {notice?.error ? <p role="alert" className="text-sm text-[var(--danger)]">{notice.text}</p> : null}
-        <div className="flex justify-end gap-2"><button type="button" disabled={pending} className={secondary} onClick={closeCall}>Cancel</button><button disabled={pending} className={primary}>{pending ? "Saving…" : "Save Call"}</button></div>
+        <div className="flex justify-end gap-2"><button type="button" disabled={pending} className={secondary} onClick={closeCall}>Cancel</button><button disabled={pending || linkExistingInquiry && !selectedClient} className={primary}>{pending ? "Saving…" : "Save Call"}</button></div>
       </form>
     </PopupDialog>
   </div>;
