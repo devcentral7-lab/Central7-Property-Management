@@ -87,6 +87,7 @@ export function CrmContactDialog({ selection, pending, saveError, run, onClose, 
     </form> : client ? <div className="space-y-5">
       <dl className="grid gap-5 text-sm sm:grid-cols-2">
         <Detail label={client.record.call_type === "agent" ? "Agent name" : "Customer name"} value={client.record.customer_name} /><Detail label="Phone number" value={client.record.phone} /><Detail label="Contact source" value={client.record.contact_source ?? "Not recorded"} /><Detail label="Added" value={crmDate(client.record.created_at)} />
+        {client.record.call_type === "agent" ? <><Detail label="Company" value={client.record.company_name || "Not recorded"} /><Detail label="Additional phone number" value={client.record.phone_2 || "Not recorded"} /></> : null}
         <Detail label="Remarks" value={client.record.remarks || "No remarks recorded."} /><Detail label={client.record.call_type === "agent" ? "Agent feedback" : "Customer feedback"} value={client.record.feedback || "No feedback recorded."} />
       </dl>
       <div className="flex flex-wrap gap-3 border-y border-[var(--line)] py-4"><button className={secondary} onClick={() => onRelated("calls", client.record.id)}>View Calls ({client.callCount})</button><button className={secondary} onClick={() => onRelated("inquiries", client.record.id)}>View Inquiries ({client.inquiryCount})</button></div>

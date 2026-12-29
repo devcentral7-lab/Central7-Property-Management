@@ -5,7 +5,7 @@ export async function runCallFormBrowser({page,base,out,errors}){
  page.setDefaultTimeout(30000);
  await page.goto(`${base}?list=1`);
  await page.evaluate(()=>{
-  window.__clients.push({id:'agent-1',customer_name:'Example Agent',phone:'0779999999',call_type:'agent',contact_source:'Facebook',updated_at:'2026-12-23T04:00:00Z'});
+  window.__clients.push({id:'agent-1',customer_name:'Example Agent',phone:'0779999999',company_name:'Agency One',phone_2:'0779999998',call_type:'agent',contact_source:'Facebook',updated_at:'2026-12-23T04:00:00Z'});
   window.__inquiries.push({id:'agent-inquiry',client_id:'agent-1',title:'Agent requirement'});
  });
  await page.getByRole('button',{name:'+ Record Phone Call',exact:true}).click();
@@ -18,7 +18,7 @@ export async function runCallFormBrowser({page,base,out,errors}){
  assert.equal(await page.evaluate(()=>window.__searchReads?.length??0),0,'Blank names make no search request');
  await clientName.fill('Example');
  await popup.getByRole('option',{name:'Example Client 0771234567',exact:true}).waitFor();
- assert.equal(await popup.getByRole('option',{name:'Example Agent 0779999999',exact:true}).count(),0,'Client Call only suggests clients');
+ assert.equal(await popup.getByRole('option',{name:'Example Agent \u00b7 Agency One 0779999999',exact:true}).count(),0,'Client Call only suggests clients');
  await clientName.press('ArrowDown');await clientName.press('Enter');
  assert.equal(await clientName.inputValue(),'Example Client');
  assert.equal(await popup.getByLabel('Phone Number *',{exact:true}).inputValue(),'0771234567');
@@ -54,17 +54,21 @@ export async function runCallFormBrowser({page,base,out,errors}){
  await popup.getByRole('button',{name:'Agent Call',exact:true}).click();
  const agentName=popup.getByRole('combobox',{name:'Agent Name *',exact:true});
  assert.equal(await agentName.inputValue(),'');assert.equal(await popup.getByLabel('Agent Phone Number *',{exact:true}).inputValue(),'');assert.equal(await popup.locator('input[name="case_id"]').count(),0);
- await agentName.fill('Example');await popup.getByRole('option',{name:'Example Agent 0779999999',exact:true}).click();
+ await agentName.fill('Agency One');await popup.getByRole('option',{name:'Example Agent \u00b7 Agency One 0779999999',exact:true}).click();
  assert.equal(await popup.getByLabel('Agent Phone Number *',{exact:true}).inputValue(),'0779999999');assert.equal(await popup.getByLabel('Contact Source',{exact:true}).inputValue(),'Facebook');
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:path.join(out,'crm-agent-call-autofill-mobile.png'),fullPage:true});
  await popup.getByRole('button',{name:'Save Call',exact:true}).click();await popup.waitFor({state:'hidden'});
  saved=await page.evaluate(()=>window.__commands.filter(c=>c.command==='record_call').at(-1));assert.equal(saved.id,'agent-1');assert.equal(saved.data.call_type,'agent');assert.equal(saved.data.customer_name,'Example Agent');
+ await page.getByRole('button',{name:'View client Example Agent',exact:true}).click();
+ const agentDetails=page.getByRole('dialog',{name:'Agent Details',exact:true});
+ await agentDetails.getByText('Agency One',{exact:true}).waitFor();await agentDetails.getByText('0779999998',{exact:true}).waitFor();
+ await agentDetails.getByRole('button',{name:'Close',exact:true}).click();
 
  // A new agent uses the same form. Editing a chosen name clears its identity.
  await page.getByRole('button',{name:'+ Record Phone Call',exact:true}).click();await popup.getByRole('button',{name:'Agent Call',exact:true}).click();
- await agentName.fill('Example');await popup.getByRole('option',{name:'Example Agent 0779999999',exact:true}).click();
+ await agentName.fill('Example');await popup.getByRole('option',{name:'Example Agent \u00b7 Agency One 0779999999',exact:true}).click();
  await agentName.fill('New Agent');
  assert.equal(await popup.getByLabel('Agent Phone Number *',{exact:true}).inputValue(),'');assert.equal(await popup.locator('input[name="case_id"]').count(),0);
  await popup.getByLabel('Agent Phone Number *',{exact:true}).fill('0772222233');

@@ -12,6 +12,8 @@ import {
 } from "@/lib/crm";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Keep raw spreadsheet import metadata out of routine page/search downloads.
+const CLIENT_COLUMNS = "id, customer_name, phone, contact_source, remarks, feedback, created_by_name, created_at, updated_at, call_type, company_name, phone_2, agent_phone_needs_review";
 const COMMANDS: CrmCommand[] = ["create", "details", "promote", "inquiry", "inquiry_status", "inquiry_priority", "call", "call_update", "outside", "option", "remove_option", "appointment", "close", "reopen", "offer", "accept_offer", "legal_note", "mark_won"];
 
 async function requireAdmin() {
@@ -49,6 +51,7 @@ export async function getCrmLegalNotes(caseId: string, page = 0): Promise<CrmRes
 }
 function message(error: unknown): string {
   const raw = error && typeof error === "object" && "message" in error ? String(error.message) : "Could not save CRM changes";
+  if (/company_name|phone_2|agent_phone_needs_review|agent_import_/i.test(raw)) return "Agent directory setup is pending. Apply database migration 0085_crm_agent_import.sql.";
   if (raw.includes("Choose Existing Client")) return "This phone number already belongs to an existing contact. Use that contact's record.";
   if (/crm_deals|crm_legal_notes|call_type|member_id|member_name/i.test(raw)) return "CRM sale workflow setup is pending. Apply database migration 0084_crm_call_to_sale_workflow.sql.";
   if (/phone_key|crm_client_events\.details|crm_calls\.updated_at/i.test(raw)) return "CRM update is pending. Apply database migration 0072_crm_audit_fixes.sql.";
@@ -107,7 +110,7 @@ export async function listCrmClients(q: string, page: number) {
   const supabase = await createClient();
   const term = q.replace(/[^\p{L}\p{N} +@.-]/gu, " ").trim().slice(0, 150);
   const currentPage = Math.max(1, Math.min(10_000, Math.floor(page) || 1));
-  let query = supabase.from("crm_clients").select("*", { count: "exact" });
+  let query = supabase.from("crm_clients").select(CLIENT_COLUMNS, { count: "exact" });
   if (term) query = query.or(contactSearch(term));
   const { data, count, error } = await query.order("updated_at", { ascending: false }).order("id").range((currentPage - 1) * 25, currentPage * 25 - 1);
   if (error) throw new Error(message(error));
@@ -138,7 +141,7 @@ export async function getCrmClient(id: string): Promise<CrmResult<CrmClientDetai
     if (!UUID.test(id)) throw new Error("Invalid client");
     const supabase = await createClient();
     const [client, calls, inquiries] = await Promise.all([
-      supabase.from("crm_clients").select("*").eq("id", id).single(),
+      supabase.from("crm_clients").select(CLIENT_COLUMNS).eq("id", id).single(),
       supabase.from("crm_calls").select("id", { count: "exact", head: true }).eq("client_id", id),
       supabase.from("crm_cases").select("id", { count: "exact", head: true }).eq("client_id", id).neq("stage", "call"),
     ]);
@@ -256,8 +259,10 @@ export async function searchCrmClients(term: string, callType?: CrmCallType): Pr
     const query = term.replace(/[^\p{L}\p{N} +@.-]/gu, " ").trim().slice(0, 100);
     if (!query) return { ok: true, data: [] };
     const supabase = await createClient();
-    let search = supabase.from("crm_clients").select("id, customer_name, phone, updated_at, call_type, contact_source").or(contactSearch(query));
+    let search = supabase.from("crm_clients").select("id, customer_name, phone, updated_at, call_type, contact_source, company_name, phone_2, agent_phone_needs_review")
+      .or(contactSearch(query)+`,company_name.ilike.%${query}%,phone_2.ilike.%${query}%`);
     if (callType) search = search.eq("call_type", callType);
+    if (callType === "agent") search = search.eq("agent_active", true);
     const { data, error } = await search.order("updated_at", { ascending: false }).limit(10);
     if (error) throw error;
     return { ok: true, data: data ?? [] };

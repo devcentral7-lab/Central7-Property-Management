@@ -69,7 +69,7 @@ async function searchResponse(kind,term,data){
  (window.__searchCompleted??=[]).push({kind,term});
  return behavior.error?{ok:false,error:'Test search failed.'}:{ok:true,data};
 }
-export async function searchCrmClients(term,callType){return searchResponse('client',term,window.__clients.filter(c=>(!callType||(c.call_type??'direct')===callType)&&term.trim()&&(c.customer_name+' '+c.phone).toLowerCase().includes(term.toLowerCase())).slice(0,10));}
+export async function searchCrmClients(term,callType){return searchResponse('client',term,window.__clients.filter(c=>(!callType||(c.call_type??'direct')===callType)&&term.trim()&&(c.customer_name+' '+(c.company_name??'')+' '+c.phone+' '+(c.phone_2??'')).toLowerCase().includes(term.toLowerCase())).slice(0,10));}
 ` + mocks.actions.slice(clientSearchEnd);
 const inquirySearchStart=mocks.actions.indexOf('export async function searchCrmInquiries(');
 const inquirySearchEnd=mocks.actions.indexOf('export async function getCrmHistory(',inquirySearchStart);
