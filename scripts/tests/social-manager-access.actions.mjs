@@ -23,7 +23,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,plat
    source.endsWith('/supabase/server')?'export const createClient=async()=>globalThis.accessDatabase;':
    source.endsWith('/cities-server')?'export async function loadCities(){globalThis.cityLoads++;return [];}':
    source.endsWith('/analytics')?'export async function loadAdminAnalytics(){throw Error("Admin data must not load");}':
-   source.endsWith('/finance')?'export const performanceYears=()=>[];export const resolvePerformancePeriod=()=>({});export async function loadCompanyPerformance(){throw Error("Company finance must not load");}export async function loadMyPerformance(){throw Error("Sales must not load");}':
+   source.endsWith('/finance')?'export const performanceYears=()=>[];export const resolvePerformancePeriod=()=>({});export async function loadCompanyPerformance(){throw Error("Company finance must not load");}export async function loadAgentSales(){throw Error("Agent finance must not load");}export async function loadMyPerformance(){throw Error("Sales must not load");}':
    source.endsWith('/user-dashboard')&&source.startsWith('@/lib')?'export async function loadUserDashboard(){throw Error("User data must not load");}':
    source.endsWith('/social-dashboard')?'export async function loadSocialManagerDashboard(){globalThis.socialLoads++;return {rangeLabel:"Today"};}':
    source==='@/app/app/actions'?'export async function signOut(){}':

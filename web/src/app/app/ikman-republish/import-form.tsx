@@ -92,7 +92,7 @@ export function IkmanImportForm() {
         setError(res.error);
         return;
       }
-      setMessage(`Sent ${res.data.enqueued} to owners (${res.data.skipped} skipped).`);
+      setMessage(`Sent ${res.data.enqueued} to My Requests (${res.data.skipped} skipped).`);
       setPreview(null);
       setSelected(new Set());
       setRaw("");
@@ -177,7 +177,7 @@ export function IkmanImportForm() {
                   <th className="px-3 py-2 font-bold">Send</th>
                   <th className="px-3 py-2 font-bold">Ref No</th>
                   <th className="px-3 py-2 font-bold">Disposition</th>
-                  <th className="px-3 py-2 font-bold">Owner</th>
+                  <th className="px-3 py-2 font-bold">Assigned user</th>
                   <th className="px-3 py-2 font-bold">Listing</th>
                   <th className="px-3 py-2 font-bold">Note</th>
                 </tr>
@@ -224,7 +224,7 @@ export function IkmanImportForm() {
               onClick={confirm}
               className="rounded-full bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-deep)] disabled:opacity-60"
             >
-              {pending ? "Sending…" : `Send ${selected.size} to owners`}
+              {pending ? "Sending…" : `Send ${selected.size} to My Requests`}
             </button>
             <p className="text-xs text-[var(--muted)]">
               Tick suppressed or already-republished rows to force re-ask. Already-pending rows stay skipped.

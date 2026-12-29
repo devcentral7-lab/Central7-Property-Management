@@ -304,7 +304,7 @@ export function UserDashboard({
         <StatCard label="Active" value={data.active} hint={`${activeShare}% of my listings`} icon="check" />
         <StatCard label="Added this month" value={data.addedThisMonth} icon="calendar" />
         <StatCard label="Last 30 days" value={data.addedLast30} hint="New listings" icon="clock" />
-        <Link href="/app/ikman-decisions" className="rounded-2xl transition hover:brightness-110">
+        <Link href="/app/my-requests?tab=ikman" className="rounded-2xl transition hover:brightness-110">
           <StatCard
             label="Ikman decisions"
             value={data.ikmanPending}

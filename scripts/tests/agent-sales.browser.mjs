@@ -1,0 +1,75 @@
+/** Actual admin dashboard and sales cards, with synthetic data and browser services. */
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const web = path.join(root,'web'), webRequire = createRequire(path.join(web,'package.json'));
+const { chromium } = await import(pathToFileURL(process.argv[2]).href);
+const out = await fs.mkdtemp(path.join(os.tmpdir(),'central7-agent-sales-browser-'));
+const mocks = {
+  link: "export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>;}",
+  navigation: "export const useRouter=()=>({push(){}});",
+  charts: "export const ColumnChart=()=>null,DonutChart=()=>null,HBarChart=()=>null,StackedBarChart=()=>null,TrendChart=()=>null;",
+  period: "export const PeriodSelect=()=>null;",
+  ref: "export const RefSearch=()=>null;",
+  filters: "export const PerformanceFilters=()=>null;",
+  figures: "export const SalesFiguresView=()=>null;",
+  property: "export const PropertyLink=({children})=><span>{children}</span>;",
+};
+await build({ absWorkingDir:web, outfile:path.join(out,'app.js'), bundle:true, platform:'browser', format:'iife', jsx:'automatic',
+  stdin:{resolveDir:web,loader:'tsx',contents:`
+    import {createRoot} from 'react-dom/client';
+    import {AdminDashboard} from './src/app/app/dashboard/admin-dashboard';
+    const matrix={buckets:[],agents:[],values:{}};
+    const data={period:'month',year:2026,currentYear:2026,firstYear:2020,rangeLabel:'December 2026',fromIso:'2026-12-01',toIso:'2026-12-30',
+      overview:{properties_added:5,published_by_social:9,republished:2,closed:1,dropped:2,lost:1,publish_on_social:3,republish_on_social:99,drop_to_update_social:4,lost_to_update_social:6,publish_pending_approval:7,republish_pending_approval:1,ikman_pending_owner:0,ikman_ready_admin:0},
+      byAgent:[{name:'Jeyandran',total:3,direct:3,partner:0},{name:'Sherden',total:2,direct:1,partner:1}],
+      kpis:{total:5,active:3,added30d:5,socialOpen:112,republishOpen:0,dropped:2,lost:1,closed:1,republishEvents:2},
+      byStatus:[],byType:[],statusByType:[],byOpportunity:[],activeCities:[],activeCitiesOther:0,byDay:[],trend:[],trendUnit:'day',byCreator:[],
+      details:{yearLabel:'2026',monthLabel:'December 2026',monthlyByAgent:matrix,dailyByAgent:matrix,statusColumns:[],typeRows:[],statusByType:{},cities:[],doNotPublish:[],socialDaily:[],socialUnit:'day'}};
+    const rows=[{id:'a',name:'Jeyandran',total:1250000,sale:1000000,rental:250000,other:0,invoices:3},{id:'b',name:'Sherden',total:750000,sale:500000,rental:200000,other:50000,invoices:2}];
+    const params=new URLSearchParams(location.search);
+    createRoot(document.getElementById('root')).render(<AdminDashboard data={data} agentSales={params.has('error')?{rows:null,error:'Could not load agent sales right now.'}:{rows:params.has('empty')?[]:rows,error:null}}/>);
+  `},
+  plugins:[{name:'browser-services',setup(builder){
+    builder.onResolve({filter:/^(next\/(link|navigation)|@\/app\/app\/(properties\/property-modal|dashboard\/(charts|period-select|ref-search|performance-filters|sales-figures)))$/},({path:source})=>({path:source==='next/link'?'link':source==='next/navigation'?'navigation':source.endsWith('/charts')?'charts':source.endsWith('/period-select')?'period':source.endsWith('/ref-search')?'ref':source.endsWith('/performance-filters')?'filters':source.endsWith('/sales-figures')?'figures':'property',namespace:'mock'}));
+    builder.onLoad({filter:/.*/,namespace:'mock'},({path:name})=>({contents:mocks[name],loader:'jsx',resolveDir:web}));
+  }}]});
+const styles = await webRequire('postcss')([webRequire('@tailwindcss/postcss')()]).process(await fs.readFile(path.join(web,'src/app/globals.css'),'utf8'),{from:path.join(web,'src/app/globals.css')});
+const server = http.createServer(async(req,res)=>{
+  if(req.url.startsWith('/app.js')){res.setHeader('Content-Type','text/javascript');res.end(await fs.readFile(path.join(out,'app.js')));}
+  else if(req.url.startsWith('/app.css')){res.setHeader('Content-Type','text/css');res.end(styles.css);}
+  else {res.setHeader('Content-Type','text/html');res.end('<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><main style="padding:20px"><div id="root"></div></main><script src="/app.js"></script></body></html>');}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const browser = await chromium.launch({headless:true,executablePath:process.env.CRM_TEST_BROWSER});
+try {
+  const page=await browser.newPage({viewport:{width:1440,height:1000}}), base='http://127.0.0.1:'+server.address().port;
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(10000);
+  await page.goto(base);
+  const section=page.locator('details').filter({has:page.locator('summary').getByText('Sales by Agent',{exact:true})});
+  await section.getByRole('article',{name:'Sales for Jeyandran'}).waitFor();
+  const titles=await page.locator('[role="tabpanel"]:visible > div > details > summary').allTextContents();
+  const index=titles.findIndex(text=>text.includes('Properties Added By Agent'));
+  assert.ok(index>=0&&titles[index+1].includes('Sales by Agent'),'Sales follows properties added immediately');
+  assert.match(await section.textContent(),/December 2026/);
+  const first=section.getByRole('article').first();
+  assert.match(await first.textContent(),/LKR 1,250,000/);assert.match(await first.textContent(),/3 invoices/);
+  assert.match(await first.textContent(),/Sale.*LKR 1,000,000/);assert.match(await first.textContent(),/Rental.*LKR 250,000/);
+  assert.equal(await section.getByRole('article').count(),2);
+  await section.screenshot({path:path.join(out,'sales-by-agent-desktop.png')});
+  await section.locator('summary').click();assert.equal(await first.isVisible(),false);await section.locator('summary').click();assert.equal(await first.isVisible(),true);
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await section.screenshot({path:path.join(out,'sales-by-agent-mobile.png')});
+  await page.goto(base+'?empty');await section.getByText('No sales recorded in Finance for this period.',{exact:true}).waitFor();assert.equal(await section.getByRole('article').count(),0);
+  await page.goto(base+'?error');await section.getByRole('alert').getByText('Could not load agent sales right now.',{exact:true}).waitFor();assert.equal(await section.getByText('No sales recorded in Finance for this period.',{exact:true}).count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('Sales by Agent browser passed: actual dashboard placement, figures, breakdowns, folding, mobile layout, empty and error states.');
+  console.log('Synthetic screenshots: '+out);
+} finally {await browser.close();server.close();}

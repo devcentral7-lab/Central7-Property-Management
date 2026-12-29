@@ -93,15 +93,6 @@ export default async function AppLayout({
               },
             ] as SidebarNavItem[])
           : []),
-        ...(!isAdmin
-          ? ([
-              {
-                href: "/app/ikman-decisions",
-                label: "Ikman Decisions",
-                icon: "ikman",
-              },
-            ] as SidebarNavItem[])
-          : []),
         { href: "/app/account", label: "Profile", icon: "account" },
       ];
 

@@ -154,6 +154,13 @@ export function SocialManagerDashboard({
         ))}
       </div>
 
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[{ label: "Ikman.lk ready to republish", value: data.queueNow.ikmanPending, href: "/app/social-queue?channel=ikman" }, { label: "Ikman.lk republished (all time)", value: data.queueNow.ikmanDone, href: "/app/social-queue?channel=ikman&tab=published" }].map((item) => <Link key={item.label} href={item.href} className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 hover:border-[var(--brand)]">
+          <p className="text-sm font-medium text-[var(--muted)]">{item.label}</p>
+          <p className="mt-2 font-display text-2xl font-semibold text-[var(--brand-deep)]">{(item.value ?? 0).toLocaleString()}</p>
+        </Link>)}
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard
           title="Work completed"

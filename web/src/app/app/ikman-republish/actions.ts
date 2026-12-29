@@ -7,6 +7,8 @@ import { logAudit } from "@/lib/audit";
 import {
   extractIkmanRefNos,
   IKMAN_ITEM_STATUSES,
+  IKMAN_DECISIONS,
+  type IkmanDecision,
   type IkmanItemStatus,
   type IkmanPreviewRow,
 } from "@/lib/ikman-republish";
@@ -41,6 +43,9 @@ async function requireAdmin() {
 function revalidateIkman() {
   revalidatePath("/app/ikman-republish");
   revalidatePath("/app/ikman-decisions");
+  revalidatePath("/app/social-queue");
+  revalidatePath("/app/my-requests");
+  revalidatePath("/app/admin-approvals");
   revalidatePath("/app");
 }
 
@@ -62,7 +67,7 @@ export async function previewIkmanPaste(rawText: string): Promise<ActionResult<I
     const latestItems = new Map<string, ItemRow>();
 
     for (const group of chunk(refs, 100)) {
-      const [{ data: props }, { data: items }] = await Promise.all([
+      const [{ data: props, error: propsError }, { data: items, error: itemsError }] = await Promise.all([
         supabase
           .from("properties")
           .select(
@@ -76,11 +81,12 @@ export async function previewIkmanPaste(rawText: string): Promise<ActionResult<I
           .order("created_at", { ascending: false }),
       ]);
 
+      if (propsError || itemsError) throw new Error(propsError?.message || itemsError?.message || "Could not load the preview.");
       for (const p of (props ?? []) as PropertyRow[]) properties.set(p.ref_no, p);
       for (const item of (items ?? []) as ItemRow[]) {
         if (!latestItems.has(item.ref_no)) latestItems.set(item.ref_no, item);
         if (
-          (item.status === "pending_owner" || item.status === "approved_by_owner") &&
+          (["pending_owner", "approved_by_owner", "approved_by_admin"].includes(item.status)) &&
           !openItems.has(item.ref_no)
         ) {
           openItems.set(item.ref_no, item);
@@ -153,21 +159,21 @@ export async function previewIkmanPaste(rawText: string): Promise<ActionResult<I
         };
       }
 
-      if (open?.status === "approved_by_owner") {
+      if (open?.status === "approved_by_owner" || open?.status === "approved_by_admin") {
         return {
           ...base,
           disposition: "pending_admin",
           defaultInclude: false,
-          note: "Owner already approved — in Admin ready queue.",
+          note: open.status === "approved_by_admin" ? "Admin approved, ready to republish." : "Waiting for admin approval.",
         };
       }
 
-      if (latest?.status === "declined_by_owner") {
+      if (latest?.status === "declined_by_owner" || latest?.status === "declined_by_admin") {
         return {
           ...base,
           disposition: "suppressed",
           defaultInclude: false,
-          note: "Owner declined previously. Force-include to ask again.",
+          note: "Previously marked not to republish. Force-include to ask again.",
         };
       }
 
@@ -251,7 +257,7 @@ export async function enqueueIkmanBatch(
         .from("ikman_republish_items")
         .update({ status: "cancelled", suppressed_until: null })
         .in("id", forceRefs)
-        .eq("status", "declined_by_owner");
+        .in("status", ["declined_by_owner", "declined_by_admin"]);
     }
 
     if (toEnqueue.length) {
@@ -292,99 +298,44 @@ export async function enqueueIkmanBatch(
 
 export async function decideIkmanItem(
   itemId: string,
-  decision: "approve" | "decline",
+  decision: IkmanDecision,
   note?: string,
 ): Promise<ActionResult> {
   return toResult(async () => {
-    const profile = await requireProfile();
+    await requireProfile();
+    if (!IKMAN_DECISIONS.includes(decision)) throw new Error("Choose a valid Ikman decision.");
     const supabase = await createClient();
-
-    const { data: item, error } = await supabase
-      .from("ikman_republish_items")
-      .select("id, ref_no, status, owner_id, owner_name")
-      .eq("id", itemId)
-      .maybeSingle();
-    if (error || !item) throw new Error(error?.message || "Request not found.");
-    if (item.status !== "pending_owner") throw new Error("This request is no longer waiting on a decision.");
-
-    const isOwner =
-      item.owner_id === profile.id || item.owner_name === profile.display_name;
-    if (profile.role !== "Admin" && !isOwner) {
-      throw new Error("Only the listing owner can decide this.");
-    }
-
-    const nextStatus: IkmanItemStatus =
-      decision === "approve" ? "approved_by_owner" : "declined_by_owner";
-
-    const { error: updErr } = await supabase
-      .from("ikman_republish_items")
-      .update({
-        status: nextStatus,
-        owner_decided_at: new Date().toISOString(),
-        owner_note: note?.trim() || null,
-        // Indefinite suppress when declined (cleared on Admin force re-ask).
-        suppressed_until: decision === "decline" ? null : null,
-      })
-      .eq("id", itemId)
-      .eq("status", "pending_owner");
-    if (updErr) throw new Error(updErr.message);
-
-    await logAudit({
-      category: "queue",
-      action: decision === "approve" ? "ikman_republish_approved" : "ikman_republish_declined",
-      actorName: profile.display_name,
-      actorKind: "staff",
-      subjectType: "property",
-      subjectLabel: item.ref_no,
-      summary:
-        decision === "approve"
-          ? `Approved Ikman republish for ${item.ref_no}`
-          : `Declined Ikman republish for ${item.ref_no}`,
-      details: { note: note?.trim() || null },
+    const { error } = await supabase.rpc("decide_ikman_request", {
+      p_item_id: itemId, p_decision: decision, p_note: note?.trim() || null,
     });
+    if (error) throw new Error(error.message);
+    revalidateIkman();
+  });
+}
 
+export async function reviewIkmanItem(itemId: string, approve: boolean, note?: string): Promise<ActionResult> {
+  return toResult(async () => {
+    await requireAdmin();
+    if (typeof approve !== "boolean") throw new Error("Choose approve or decline.");
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("review_ikman_request", {
+      p_item_id: itemId, p_approve: approve, p_note: note?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
     revalidateIkman();
   });
 }
 
 export async function markIkmanRepublished(itemIds: string[]): Promise<ActionResult<{ count: number }>> {
   return toResult(async () => {
-    const profile = await requireAdmin();
+    await requireAdmin();
     const ids = [...new Set(itemIds.filter(Boolean))];
     if (!ids.length) throw new Error("Select at least one listing.");
-
     const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("ikman_republish_items")
-      .update({
-        status: "republished",
-        admin_completed_at: new Date().toISOString(),
-        admin_completed_by: profile.id,
-        admin_completed_by_name: profile.display_name,
-      })
-      .in("id", ids)
-      .eq("status", "approved_by_owner")
-      .select("id, ref_no");
+    const { data, error } = await supabase.rpc("complete_ikman_requests", { p_item_ids: ids });
     if (error) throw new Error(error.message);
-
-    const count = data?.length ?? 0;
-    const refs = (data ?? []).map((r) => r.ref_no);
-    await logAudit({
-      category: "queue",
-      action: "ikman_republish_completed",
-      actorName: profile.display_name,
-      actorKind: "staff",
-      subjectType: "property",
-      subjectLabel: refs[0] ?? null,
-      summary:
-        count === 1
-          ? `Marked ${refs[0]} republished on Ikman`
-          : `Marked ${count} listing(s) republished on Ikman`,
-      details: { refs },
-    });
-
     revalidateIkman();
-    return { count };
+    return { count: Number(data) };
   });
 }
 
@@ -399,7 +350,7 @@ export async function forceReaskIkmanItem(itemId: string): Promise<ActionResult>
       .eq("id", itemId)
       .maybeSingle();
     if (error || !item) throw new Error(error?.message || "Item not found.");
-    if (item.status !== "declined_by_owner") {
+    if (!["declined_by_owner", "declined_by_admin"].includes(item.status)) {
       throw new Error("Only declined items can be force re-asked.");
     }
 
@@ -407,7 +358,7 @@ export async function forceReaskIkmanItem(itemId: string): Promise<ActionResult>
       .from("ikman_republish_items")
       .select("id")
       .eq("ref_no", item.ref_no)
-      .in("status", ["pending_owner", "approved_by_owner"])
+      .in("status", ["pending_owner", "approved_by_owner", "approved_by_admin"])
       .maybeSingle();
     if (open) throw new Error("This listing already has an open Ikman request.");
 
@@ -461,6 +412,10 @@ export type IkmanListItem = {
   status: IkmanItemStatus;
   owner_id: string | null;
   owner_name: string | null;
+  owner_decision: IkmanDecision | null;
+  admin_reviewed_at: string | null;
+  admin_reviewed_by_name: string | null;
+  admin_review_note: string | null;
   owner_note: string | null;
   owner_decided_at: string | null;
   created_at: string;
@@ -512,7 +467,7 @@ export async function listIkmanItems(
   const supabase = await createClient();
   // Disambiguate: items have FKs on both property_id and ref_no.
   const select =
-    "id, ref_no, status, owner_id, owner_name, owner_note, owner_decided_at, created_at, updated_at, batch_id, admin_completed_at, admin_completed_by_name, property:properties!property_id(property_type, opportunity_type, city, status)";
+    "id, ref_no, status, owner_id, owner_name, owner_decision, admin_reviewed_at, admin_reviewed_by_name, admin_review_note, owner_note, owner_decided_at, created_at, updated_at, batch_id, admin_completed_at, admin_completed_by_name, property:properties!property_id(property_type, opportunity_type, city, status)";
 
   if (opts?.ownerOnly || profile.role !== "Admin") {
     // Match RLS: owner_id OR owner_name (name match is not limited to null owner_id).
@@ -561,6 +516,10 @@ function mapListItem(row: {
   status: IkmanItemStatus;
   owner_id: string | null;
   owner_name: string | null;
+  owner_decision: IkmanDecision | null;
+  admin_reviewed_at: string | null;
+  admin_reviewed_by_name: string | null;
+  admin_review_note: string | null;
   owner_note: string | null;
   owner_decided_at: string | null;
   created_at: string;
@@ -590,6 +549,10 @@ function mapListItem(row: {
     status: row.status,
     owner_id: row.owner_id,
     owner_name: row.owner_name,
+    owner_decision: row.owner_decision,
+    admin_reviewed_at: row.admin_reviewed_at,
+    admin_reviewed_by_name: row.admin_reviewed_by_name,
+    admin_review_note: row.admin_review_note,
     owner_note: row.owner_note,
     owner_decided_at: row.owner_decided_at,
     created_at: row.created_at,
@@ -610,6 +573,8 @@ const IKMAN_AUDIT_ACTIONS = [
   "ikman_republish_declined",
   "ikman_republish_completed",
   "ikman_republish_force_reask",
+  "ikman_republish_admin_approved",
+  "ikman_republish_admin_declined",
 ] as const;
 
 /** Full history for Admin analysis: all item statuses + import batches + audit actions. */
@@ -637,7 +602,7 @@ export async function loadIkmanHistory(opts: {
       : null;
 
   const select =
-    "id, ref_no, status, owner_id, owner_name, owner_note, owner_decided_at, created_at, updated_at, batch_id, admin_completed_at, admin_completed_by_name, property:properties!property_id(property_type, opportunity_type, city, status)";
+    "id, ref_no, status, owner_id, owner_name, owner_decision, admin_reviewed_at, admin_reviewed_by_name, admin_review_note, owner_note, owner_decided_at, created_at, updated_at, batch_id, admin_completed_at, admin_completed_by_name, property:properties!property_id(property_type, opportunity_type, city, status)";
 
   let itemsQuery = supabase
     .from("ikman_republish_items")
@@ -720,7 +685,7 @@ export async function countIkmanQueues(): Promise<{
       supabase
         .from("ikman_republish_items")
         .select("id", { count: "exact", head: true })
-        .eq("status", "approved_by_owner"),
+        .eq("status", "approved_by_admin"),
       supabase
         .from("ikman_republish_items")
         .select("id", { count: "exact", head: true })
@@ -757,4 +722,47 @@ export async function countIkmanQueues(): Promise<{
     readyAdmin: 0,
     myPending: seen.size,
   };
+}
+
+export type MyIkmanRequest = Pick<IkmanListItem,
+  "id" | "ref_no" | "status" | "owner_decision" | "owner_note" | "owner_decided_at" |
+  "admin_reviewed_at" | "admin_reviewed_by_name" | "admin_review_note" |
+  "admin_completed_at" | "admin_completed_by_name" | "created_at" | "property_type" | "opportunity_type" | "city"
+>;
+
+export async function loadMyIkmanRequests(opts: { status?: string; q?: string; page?: number }) {
+  await requireProfile();
+  const status = IKMAN_ITEM_STATUSES.includes(opts.status as IkmanItemStatus) ? opts.status! : "";
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("my_ikman_requests", {
+    p_status: status, p_query: opts.q?.slice(0, 100) || "", p_page: Math.max(1, opts.page || 1),
+  });
+  if (error) throw new Error(error.message);
+  return { ...(data as { rows: MyIkmanRequest[]; counts: Partial<Record<IkmanItemStatus, number>>; total: number; page: number }), status };
+}
+
+export async function loadIkmanApprovalPage(opts: { q?: string; page?: number }) {
+  await requireAdmin();
+  const supabase = await createClient();
+  const page = Math.max(1, opts.page || 1);
+  const q = (opts.q || "").replace(/[%_,()"\\]/g, " ").trim().slice(0, 100);
+  let query = supabase.from("ikman_republish_items")
+    .select("id, ref_no, owner_name, owner_decided_by_name, owner_note, owner_decided_at, created_at, property:properties!property_id(property_type, opportunity_type, city)", { count: "exact" })
+    .eq("status", "approved_by_owner");
+  if (q) query = query.or(`ref_no.ilike.%${q}%,owner_name.ilike.%${q}%,owner_note.ilike.%${q}%`);
+  const { data, error, count } = await query.order("owner_decided_at", { ascending: false }).order("id").range((page - 1) * 25, page * 25 - 1);
+  if (error) throw new Error(error.message);
+  return { rows: data ?? [], total: count ?? 0, page };
+}
+
+export async function loadIkmanQueueCounts() {
+  await requireAdmin();
+  const supabase = await createClient();
+  const statuses = ["pending_owner", "approved_by_admin", "declined_by_owner", "declined_by_admin"] as const;
+  const counts = await Promise.all(statuses.map(async (status) => {
+    const { count, error } = await supabase.from("ikman_republish_items").select("id", { count: "exact", head: true }).eq("status", status);
+    if (error) throw new Error(error.message || "Unable to load Ikman queue counts. Check that database migrations 0091 and 0092 have been applied.");
+    return count ?? 0;
+  }));
+  return { pending: counts[0], ready: counts[1], suppressed: counts[2] + counts[3] };
 }

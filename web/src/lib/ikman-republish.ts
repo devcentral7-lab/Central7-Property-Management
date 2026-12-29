@@ -4,9 +4,14 @@ export const IKMAN_ITEM_STATUSES = [
   "pending_owner",
   "approved_by_owner",
   "declined_by_owner",
+  "approved_by_admin",
+  "declined_by_admin",
   "republished",
   "cancelled",
 ] as const;
+
+export const IKMAN_DECISIONS = ["Republish", "Drop", "Lost", "Hold", "Closed"] as const;
+export type IkmanDecision = (typeof IKMAN_DECISIONS)[number];
 
 export type IkmanItemStatus = (typeof IKMAN_ITEM_STATUSES)[number];
 
@@ -58,9 +63,9 @@ export function dispositionLabel(d: IkmanDisposition): string {
     case "pending_owner":
       return "Already with owner";
     case "pending_admin":
-      return "Already ready for Admin";
+      return "Already with Admin";
     case "suppressed":
-      return "Owner declined (suppressed)";
+      return "Not republishing (suppressed)";
     case "recently_done":
       return "Already republished (skipped)";
     case "not_found":
@@ -80,11 +85,15 @@ export function canForceInclude(d: IkmanDisposition): boolean {
 export function ikmanStatusLabel(status: IkmanItemStatus): string {
   switch (status) {
     case "pending_owner":
-      return "Waiting on owner";
+      return "Awaiting your decision";
     case "approved_by_owner":
+      return "Awaiting admin approval";
+    case "approved_by_admin":
       return "Ready to republish";
+    case "declined_by_admin":
+      return "Declined by admin";
     case "declined_by_owner":
-      return "Declined";
+      return "Not republishing";
     case "republished":
       return "Republished";
     case "cancelled":

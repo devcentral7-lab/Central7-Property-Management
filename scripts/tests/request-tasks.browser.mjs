@@ -18,6 +18,7 @@ const mocks={
   loader:`export async function loadMyRequestTasks({status='',limit=25}={}){let tasks=window.fixture;if(new URLSearchParams(location.search).has('empty'))tasks=[];const counts=Object.fromEntries(['pending','in_progress','completed','declined','superseded'].map(value=>[value,tasks.filter(task=>task.status===value).length]));if(status)tasks=tasks.filter(task=>task.status===status);return {tasks:tasks.slice(0,limit),total:new URLSearchParams(location.search).has('many')?31:tasks.length,counts,status,page:1};}`,
   activity:`export async function startDataChangeTask(id){window.started.push(id);return window.startError?{ok:false,error:window.startError}:{ok:true};}export async function resolveDataChange(id){window.completed=id;return {ok:true,data:{queued:false,message:'Completed'}};}`,
   badge:`import React from 'react';export const SocialQueueStatusBadge=({status})=><span>{status}</span>;`,
+  ikman:`export const IkmanRequests=()=>null;`,
 };
 await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js'),bundle:true,format:'iife',jsx:'automatic',nodePaths:[path.join(root,'web/node_modules')],tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}},
   stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import Page from '@/app/app/my-requests/page';import {RequestTasksPanel} from '@/app/app/dashboard/request-tasks-panel';import {DataChangeActions} from '@/app/app/activity/data-change-actions';
@@ -26,6 +27,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js')
     if(params.has('admin'))app.render(<DataChangeActions id="event-1" hasSavedEdit={params.has('edited')} resolvedAt={params.has('resolved')?'2026-12-23T08:00:00Z':null} resolvedBy="Admin" note="Waiting for platform updates" queueStatus={params.has('resolved')?'approved':null} taskStatus={params.has('resolved')?'in_progress':'pending'}/>);
     else (params.has('dashboard')?RequestTasksPanel():Page({searchParams:Promise.resolve(Object.fromEntries(params))})).then(element=>app.render(element));`,resolveDir:path.join(root,'web'),loader:'tsx'},
   plugins:[{name:'synthetic-services',setup(builder){
+    builder.onResolve({filter:/^\.\/ikman-requests$/},()=>({path:'ikman',namespace:'mock'}));
     builder.onResolve({filter:/^(next\/(navigation|link)|@\/lib\/request-tasks|@\/app\/app\/(properties\/property-modal|activity\/actions|social-queue\/queue-actions))$/},({path:source})=>({path:source==='next/navigation'?'navigation':source==='next/link'?'link':source.endsWith('request-tasks')?'loader':source.endsWith('property-modal')?'property':source.endsWith('activity/actions')?'activity':'badge',namespace:'mock'}));
     builder.onLoad({filter:/.*/,namespace:'mock'},({path:name})=>({contents:mocks[name],loader:'jsx',resolveDir:path.join(root,'web')}));
     builder.onResolve({filter:/^react(?:-dom)?(?:\/.*)?$/},args=>({path:webRequire.resolve(args.path),namespace:'source'}));

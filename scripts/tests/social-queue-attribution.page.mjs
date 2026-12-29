@@ -1,6 +1,7 @@
 /** Render the real queue page with different approvers, completers and unknown history. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
@@ -11,9 +12,10 @@ const out=await fs.mkdtemp(path.join(os.tmpdir(),'central7-queue-attribution-'))
 await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,platform:'node',format:'cjs',jsx:'automatic',
  stdin:{contents:"export {default} from './src/app/app/social-queue/page';",resolveDir:path.join(root,'web')},
  plugins:[{name:'synthetic-page-services',setup(builder){
+  builder.onResolve({filter:/^\.\/ikman-queue$/},()=>({path:'ikman-tab-stub',namespace:'mock'}));
   builder.onResolve({filter:/^(next\/(navigation|link)|@\/lib\/(auth|supabase\/server|ikman-republish)|@\/components\/(status-badge|live-filter-form|pager)|@\/app\/app\/(properties\/property-modal|social-queue\/queue-actions))$/},({path:source})=>({path:source,namespace:'mock'}));
   builder.onLoad({filter:/.*/,namespace:'mock'},({path:source})=>({loader:'jsx',resolveDir:path.join(root,'web'),contents:
-   source==='next/navigation'?'export function redirect(){throw Error("Redirect");}':
+   source==='ikman-tab-stub'?'export const IkmanQueue=()=>null;':source==='next/navigation'?'export function redirect(){throw Error("Redirect");}':
    source==='next/link'?"import React from 'react';export default function Link({href,children}){return <a href={href}>{children}</a>;}":
    source.endsWith('/auth')?'export const requireProfile=async()=>globalThis.queueProfile??({role:"Admin"});export const canAccessSocialQueue=async()=>true;':
    source.endsWith('/supabase/server')?'export const createClient=async()=>globalThis.queueDatabase;':
@@ -24,7 +26,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,plat
    source.endsWith('/property-modal')?"import React from 'react';export const PropertyLink=({refNo,children})=><a href={'/app/properties/'+refNo}>{children}</a>;":
    "import React from 'react';export const QueueItemCard=({meta,children})=><section>{children}<footer>{meta}</footer></section>;"}));
   builder.onResolve({filter:/^react(?:-dom)?(?:\/.*)?$/},args=>({path:webRequire.resolve(args.path),external:true}));
-  builder.onResolve({filter:/^(\.\/|@\/)/},args=>({path:(args.path.startsWith('@/')?path.join(root,'web/src',args.path.slice(2)):path.resolve(args.resolveDir,args.path))+(/page$/.test(args.path)?'.tsx':'.ts'),namespace:'source'}));
+  builder.onResolve({filter:/^(\.\/|@\/)/},args=>{const base=args.path.startsWith('@/')?path.join(root,'web/src',args.path.slice(2)):path.resolve(args.resolveDir,args.path);return {path:base+(existsSync(base+'.tsx')?'.tsx':'.ts'),namespace:'source'};});
   builder.onLoad({filter:/.*/,namespace:'source'},async({path:source})=>({contents:await fs.readFile(source,'utf8'),loader:'tsx',resolveDir:path.dirname(source)}));
  }}]});
 const Page=createRequire(import.meta.url)(bundle).default,{renderToStaticMarkup}=webRequire('react-dom/server');let fixture,selected;

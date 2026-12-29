@@ -1,4 +1,23 @@
 /** Finance types and pure helpers, safe to import from client components. */
+import { COLOMBO_OFFSET_MS, type DashboardRange } from "@/lib/dashboard-period";
+
+export type AgentSales = {
+  id: string;
+  name: string;
+  invoices: number;
+  sale: number;
+  rental: number;
+  other: number;
+  total: number;
+};
+
+/** Finance stores calendar dates; align the dashboard range with Sri Lanka time. */
+export function agentSalesDates(range: DashboardRange, now = new Date()) {
+  const today = new Date(now.getTime() + COLOMBO_OFFSET_MS).toISOString().slice(0, 10);
+  if (range.period === "all") return { from: null, to: today };
+  if (range.period === "month") return { from: `${today.slice(0, 7)}-01`, to: today };
+  return { from: `${range.year}-01-01`, to: range.year < Number(today.slice(0, 4)) ? `${range.year}-12-31` : today };
+}
 
 export const REVENUE_TYPES = ["Sale", "Rental", "Management Fee", "Car Park", "Other"] as const;
 export type RevenueType = (typeof REVENUE_TYPES)[number];
@@ -125,14 +144,18 @@ function monthOrYearRange(year: number, month: number) {
     : { from: `${year}-01-01`, to: `${year}-12-31` };
 }
 
-/** Month / Year pick the range; valid From / To dates override it. Defaults to this month. */
+/** Month / Year pick the range; valid From / To dates override it. */
 export function resolvePerformancePeriod(p: {
   from?: string;
   to?: string;
   month?: string;
   year?: string;
-}): PerformancePeriod {
-  const thisYear = currentYear();
+}, defaultRange: "month" | "year-to-date" = "month"): PerformancePeriod {
+  const today = todayIso();
+  const thisYear = Number(today.slice(0, 4));
+  if (defaultRange === "year-to-date" && Object.values(p).every(value => value === undefined)) {
+    return { from: `${thisYear}-01-01`, to: today, month: "", year: thisYear, label: `Year to date · ${thisYear}` };
+  }
   const parsedYear = Number(p.year);
   const year = parsedYear >= 2000 && parsedYear <= 2100 ? parsedYear : thisYear;
   const monthNum = p.month === undefined ? currentMonth() : Number(p.month);

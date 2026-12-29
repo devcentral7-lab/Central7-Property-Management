@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { planComplexImport, type Row } from '../migrate/complex-import-plan.js';
+
+const source: Row = { Name: 'New Tower ', Developer: 'Builder', Location: 'Colombo 3', 'Default Amenities': 'Pool, Gym', Address: 'Main Road', 'Built on': 2020, 'Added By': 'Staff' };
+const newPlan = planComplexImport([source], []);
+assert.equal(newPlan.inserts.length, 1);
+assert.deepEqual(newPlan.inserts[0], { name: 'New Tower', location: 'Colombo-03', amenities: ['Pool', 'Gym'], added_by: 'Staff', address: 'Main Road', built_year: 2020, developer: 'Builder' });
+const original = { id: 'existing', ...newPlan.inserts[0], developer: 'Newer Builder', address: null, notes: 'Keep private notes', lifts: 4 };
+const before = structuredClone(original);
+const fill = planComplexImport([source], [original]);
+assert.deepEqual(fill.updates, [{ id: 'existing', name: 'New Tower', patch: { address: 'Main Road' } }]);
+assert.equal(fill.preserved.find(row => row.field === 'developer')?.current, 'Newer Builder');
+assert.deepEqual(original, before);
+assert.equal(planComplexImport([source], [{ ...original, address: 'Main Road' }]).updates.length, 0);
+
+const alias = planComplexImport([{ ...source, Name: 'On320' }], [{ ...original, name: 'On320 Residencies' }]);
+assert.equal(alias.inserts.length, 0);
+assert.equal(alias.updates.length, 1);
+const caseMatch = planComplexImport([{ ...source, Name: ' NEW   TOWER' }], [original]);
+assert.equal(caseMatch.inserts.length, 0);
+assert.equal(caseMatch.updates.length, 1);
+assert.equal(planComplexImport([source], [{ ...original, name: 'New-Tower' }]).skipped.length, 1);
+assert.equal(planComplexImport([source], [original, { ...original, id: 'second' }]).skipped.length, 1);
+assert.equal(planComplexImport([source, { ...source, Developer: 'Conflicting Builder' }], []).skipped.length, 1);
+assert.equal(planComplexImport([source, source], []).inserts.length, 1);
+const duplicate = planComplexImport([source, { ...source, Name: 'New-Tower' }], []);
+assert.equal(duplicate.inserts.length, 0);
+assert.equal(duplicate.skipped.length, 2);
+const invalidYear = planComplexImport([{ ...source, 'Built on': 'Unknown' }], []);
+assert.equal(invalidYear.inserts[0].built_year, null);
+assert.equal(invalidYear.skipped.length, 1);
+for (const Name of ['', 'Other', 'Any', 'No Name']) assert.equal(planComplexImport([{ ...source, Name }], []).inserts.length, 0);
+const missing = planComplexImport([{ Name: 'Empty Tower' }], []);
+assert.equal(missing.inserts[0].developer, null);
+assert.deepEqual(missing.inserts[0].amenities, []);
+assert.equal(planComplexImport([{ ...source, 'Default Amenities': 'Gym, Pool' }], [newPlan.inserts[0]]).preserved.length, 0);
+console.log('Complex import checks passed: mapping, preservation, aliases, ambiguity, duplicates, invalid values and repeat imports.');

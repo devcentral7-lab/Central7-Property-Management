@@ -71,9 +71,13 @@ function auditActionLabel(
     case "data_change_done":
       return "Data change completed";
     case "ikman_republish_approved":
-      return "Ikman republish approved";
+      return "Ikman republish requested";
     case "ikman_republish_declined":
-      return "Ikman republish declined";
+      return "Ikman decision recorded";
+    case "ikman_republish_admin_approved":
+      return "Ikman republish approved by admin";
+    case "ikman_republish_admin_declined":
+      return "Ikman republish declined by admin";
     case "ikman_republish_completed":
       return "Ikman marked republished";
     case "ikman_republish_force_reask":
