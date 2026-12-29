@@ -1,10 +1,12 @@
 import { PAGE_SIZE } from "@/lib/constants";
 import { createClient } from "@/lib/supabase/server";
 import {
+  agentSalesDates,
   REVENUE_TYPES,
   resolveFinanceRange,
   UUID_RE,
   type FinanceAgent,
+  type AgentSales,
   type FinanceDashboard,
   type FinanceFilters,
   type FinanceInvoice,
@@ -14,8 +16,29 @@ import {
   type PerformancePeriod,
   type SalesFigures,
 } from "@/lib/finance-shared";
+import type { DashboardRange } from "@/lib/dashboard-period";
 
 export * from "@/lib/finance-shared";
+
+/** Per-agent credits, aggregated in Postgres; no invoice/customer rows leave the DB. */
+export async function loadAgentSales(range: DashboardRange): Promise<AgentSales[]> {
+  const dates = agentSalesDates(range);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("finance_sales_by_agent", {
+    p_from: dates.from,
+    p_to: dates.to,
+  });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as AgentSales[]).map(row => ({
+    id: row.id,
+    name: row.name,
+    invoices: Number(row.invoices),
+    sale: Number(row.sale),
+    rental: Number(row.rental),
+    other: Number(row.other),
+    total: Number(row.total),
+  }));
+}
 
 /** `page` is 1-based; the list RPC has no offset, so it fetches up to this page plus one row to tell if more exist. */
 export async function loadFinance(f: FinanceFilters, page = 1) {

@@ -3,14 +3,16 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { PropertyLink } from "@/app/app/properties/property-modal";
 import { IkmanImportForm } from "@/app/app/ikman-republish/import-form";
+import { HistorySourceTabs } from "./history-source-tabs";
+import { SpreadsheetHistory } from "./spreadsheet-history";
 import {
   ForceReaskButton,
   OwnerDecideButtons,
-  ReadyQueueActions,
 } from "@/app/app/ikman-republish/item-actions";
 import {
   listIkmanItems,
   loadIkmanHistory,
+  loadIkmanQueueCounts,
   type IkmanAuditEvent,
   type IkmanBatchRow,
   type IkmanListItem,
@@ -45,9 +47,13 @@ function auditActionLabel(action: string) {
     case "ikman_republish_batch":
       return "Import batch";
     case "ikman_republish_approved":
-      return "Owner approved";
+      return "Republish requested";
     case "ikman_republish_declined":
-      return "Owner declined";
+      return "User decision recorded";
+    case "ikman_republish_admin_approved":
+      return "Admin approved";
+    case "ikman_republish_admin_declined":
+      return "Admin declined";
     case "ikman_republish_completed":
       return "Marked republished";
     case "ikman_republish_force_reask":
@@ -110,17 +116,19 @@ export default async function IkmanRepublishPage({
 
   const sp = await searchParams;
   const requested = one(sp.tab).toLowerCase();
+  if (requested === "ready") redirect("/app/social-queue?channel=ikman");
   const tab = TABS.some((t) => t.id === requested) ? requested : "import";
   const historyQ = one(sp.q).trim();
   const historyStatus = one(sp.status).trim();
   const historyPage = pageFromParam(sp.page);
   const eventsPage = pageFromParam(sp.eventsPage);
+  const spreadsheet = one(sp.source) === "spreadsheet";
 
-  const [pendingAll, readyAll, suppressedAll, history] = await Promise.all([
-    listIkmanItems("pending_owner"),
-    listIkmanItems("approved_by_owner"),
-    listIkmanItems("declined_by_owner"),
-    tab === "history"
+  const [pendingAll, suppressedAll, counts, history] = await Promise.all([
+    tab === "pending" ? listIkmanItems("pending_owner") : Promise.resolve([]),
+    tab === "suppressed" ? listIkmanItems(["declined_by_owner", "declined_by_admin"]) : Promise.resolve([]),
+    loadIkmanQueueCounts(),
+    tab === "history" && !spreadsheet
       ? loadIkmanHistory({
           q: historyQ,
           status: historyStatus,
@@ -133,9 +141,9 @@ export default async function IkmanRepublishPage({
 
   const badge = {
     import: null as number | null,
-    pending: pendingAll.length,
-    ready: readyAll.length,
-    suppressed: suppressedAll.length,
+    pending: counts.pending,
+    ready: counts.ready,
+    suppressed: counts.suppressed,
     history: history
       ? Object.values(history.statusCounts).reduce((a, b) => a + b, 0)
       : null,
@@ -152,7 +160,7 @@ export default async function IkmanRepublishPage({
           return (
             <Link
               key={t.id}
-              href={`/app/ikman-republish?tab=${t.id}`}
+              href={t.id === "ready" ? "/app/social-queue?channel=ikman" : `/app/ikman-republish?tab=${t.id}`}
               className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                 active
                   ? "bg-[var(--brand)] text-white"
@@ -175,6 +183,8 @@ export default async function IkmanRepublishPage({
       </div>
 
       <div className="mt-5">
+        {tab === "history" ? <HistorySourceTabs spreadsheet={spreadsheet} /> : null}
+        {tab === "history" && spreadsheet ? <SpreadsheetHistory q={historyQ} decision={one(sp.decision)} staff={one(sp.staff)} match={one(sp.match)} page={historyPage} /> : null}
         {tab === "import" ? <IkmanImportForm /> : null}
 
         {tab === "pending" ? (
@@ -184,32 +194,6 @@ export default async function IkmanRepublishPage({
             showOwner
             action={(row) => <OwnerDecideButtons id={row.id} />}
           />
-        ) : null}
-
-        {tab === "ready" ? (
-          readyAll.length ? (
-            <div className="space-y-4">
-              <ReadyQueueActions items={readyAll.map((r) => ({ id: r.id, ref_no: r.ref_no }))} />
-              <ItemTable
-                rows={readyAll}
-                empty=""
-                showOwner
-                action={(row) => (
-                  <p className="text-xs text-[var(--muted)]">
-                    Approved
-                    {row.owner_decided_at
-                      ? ` · ${new Date(row.owner_decided_at).toLocaleString()}`
-                      : ""}
-                    {row.owner_note ? ` · ${row.owner_note}` : ""}
-                  </p>
-                )}
-              />
-            </div>
-          ) : (
-            <p className="rounded-2xl border border-[var(--line)] bg-[var(--card)] px-4 py-10 text-center text-sm text-[var(--muted)]">
-              Nothing ready to republish on Ikman.
-            </p>
-          )
         ) : null}
 
         {tab === "suppressed" ? (
@@ -488,6 +472,9 @@ function HistoryPanel({
                         {row.owner_decided_at
                           ? new Date(row.owner_decided_at).toLocaleString()
                           : "—"}
+                        {row.owner_decision ? <p className="font-medium text-[var(--ink)]">{row.owner_decision}</p> : null}
+                        {row.admin_reviewed_at ? <p>Reviewed by {row.admin_reviewed_by_name || "Admin"} · {new Date(row.admin_reviewed_at).toLocaleString()}</p> : null}
+                        {row.admin_review_note ? <p>{row.admin_review_note}</p> : null}
                         {row.owner_note ? (
                           <p className="mt-0.5 text-[var(--ink)]">{row.owner_note}</p>
                         ) : null}

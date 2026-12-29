@@ -2,6 +2,7 @@ import { requireProfile } from "@/lib/auth";
 import { loadAdminAnalytics } from "@/lib/analytics";
 import { colomboYear, parseDashboardRange } from "@/lib/dashboard-period";
 import {
+  loadAgentSales,
   loadCompanyPerformance,
   loadMyPerformance,
   performanceYears,
@@ -55,8 +56,8 @@ export default async function AppHomePage({
       to: first(sp.sales_to),
       month: first(sp.sales_month),
       year: first(sp.sales_year),
-    });
-    const [result, companySales] = await Promise.all([
+    }, "year-to-date");
+    const [result, companySales, agentSales] = await Promise.all([
       loadAdminAnalytics(range).then(
         (data) => ({ data, error: null }),
         (e: unknown) => ({
@@ -68,12 +69,17 @@ export default async function AppHomePage({
         (figures) => ({ figures, error: null }),
         () => ({ figures: null, error: "Could not load company sales right now." }),
       ),
+      loadAgentSales(range).then(
+        (rows) => ({ rows, error: null }),
+        () => ({ rows: null, error: "Could not load agent sales right now." }),
+      ),
     ]);
     if (result.data) {
       return (
         <AdminDashboard
           data={result.data}
           view={view}
+          agentSales={agentSales}
           sales={{ ...companySales, period: salesPeriod, years: performanceYears(salesPeriod.year) }}
         />
       );

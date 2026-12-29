@@ -12,6 +12,8 @@ import {
   QueueItemCard,
   type PlatformDates,
 } from "@/app/app/social-queue/queue-actions";
+import { QueueTabs } from "./queue-tabs";
+import { IkmanQueue } from "./ikman-queue";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -82,6 +84,11 @@ export default async function SocialQueuePage({
   const sp = await searchParams;
   const tab =
     one(sp.tab).toLowerCase() === "published" ? "published" : "pending";
+  if (one(sp.channel).toLowerCase() === "ikman") return <div>
+    <h1 className="font-display text-2xl font-semibold sm:text-3xl">Social Media Queue</h1>
+    <QueueTabs active="ikman" />
+    <IkmanQueue done={tab === "published"} q={one(sp.q).slice(0, 100)} page={pageFromParam(sp.page)} socialManager={profile.role === "Social Media Manager"} />
+  </div>;
   const requestedStatus = one(sp.status);
   const status = STATUS_OPTIONS.includes(requestedStatus) ? requestedStatus : "";
   const supabase = await createClient();
@@ -155,6 +162,7 @@ export default async function SocialQueuePage({
   return (
     <div>
       <h1 className="font-display text-2xl font-semibold sm:text-3xl">Social Media Queue</h1>
+      <QueueTabs active="social" />
       <p className="mt-2 text-sm text-[var(--muted)]">
         Items appear here after approval on Admin Approvals. Tick each platform
         as you post it — Done unlocks once every platform is ticked.

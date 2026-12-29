@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { IkmanApprovals } from "./ikman-approvals";
+import { AdminIkmanReviewButtons } from "@/app/app/ikman-republish/item-actions";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import {
@@ -37,6 +39,7 @@ type FeedRow = {
   queue_id?: string;
   queue_status?: SocialQueueStatus;
   queue_platforms?: string[];
+  ikman_id?: string;
   data_change?: {
     id: string;
     resolved_at: string | null;
@@ -56,6 +59,16 @@ type PropertyBits = {
   last_content_change_at?: string | null;
 };
 type Embedded<T> = T | T[] | null;
+type IkmanApprovalRow = {
+  id: string;
+  ref_no: string;
+  owner_name: string | null;
+  owner_decided_by_name: string | null;
+  owner_note: string | null;
+  owner_decided_at: string | null;
+  created_at: string;
+  property: Embedded<PropertyBits>;
+};
 
 type SocialRow = {
   id: string;
@@ -174,6 +187,7 @@ function RequestSummary({ e }: { e: FeedRow }) {
 }
 
 function MobileReview({ e }: { e: FeedRow }) {
+  if (e.ikman_id) return <AdminIkmanReviewButtons id={e.ikman_id} />;
   if (e.queue_id && e.queue_status) {
     return (
       <div className="space-y-2" data-row-ignore>
@@ -212,6 +226,7 @@ function MobileReview({ e }: { e: FeedRow }) {
 
 const TABS = [
   { id: "new_ads", label: "New ads", actions: ["Publish", "New Ad Published"] },
+  { id: "ikman", label: "Ikman.lk Republish", actions: null },
   { id: "republish", label: "Republish", actions: ["Republish"] },
   { id: "lost", label: "Lost", actions: ["Lost"] },
   { id: "data_change", label: "Data Change", actions: null },
@@ -240,6 +255,44 @@ function socialStatus(row: {
   return "pending";
 }
 
+function ApprovalTabs({ tab, q, pendingOnly, badgeByTab }: { tab: string; q: string; pendingOnly: boolean; badgeByTab: Record<string, number> }) {
+  return (
+    <nav aria-label="Approval categories" className="tab-scroll -mx-4 mt-4 px-4 sm:mx-0 sm:px-0">
+        {TABS.map((t) => {
+          const params = new URLSearchParams({ tab: t.id });
+          if (q) params.set("q", q);
+          if (pendingOnly) params.set("pending", "1");
+          const href = `/app/admin-approvals?${params}`;
+          const active = tab === t.id;
+          const badge = badgeByTab[t.id] ?? 0;
+          return (
+            <Link
+              key={t.id}
+              href={href}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                active
+                  ? "bg-[var(--brand)] text-white"
+                  : "border border-[var(--line)] text-[var(--muted)] hover:bg-[var(--bg-accent)]"
+              }`}
+            >
+              {t.label}
+              {badge ? (
+                <span
+                  className={`ml-1.5 inline-flex min-w-5 justify-center rounded-full px-1.5 text-[10px] leading-4 ${
+                    active ? "bg-white text-[var(--brand)]" : "bg-[var(--brand)] text-white"
+                  }`}
+                  title={`${badge} to do`}
+                >
+                  {badge}
+                </span>
+              ) : null}
+            </Link>
+          );
+        })}
+    </nav>
+  );
+}
+
 export default async function AdminApprovalsPage({
   searchParams,
 }: {
@@ -257,6 +310,12 @@ export default async function AdminApprovalsPage({
   const pendingOnly = one(sp.pending) === "1";
   const showPendingToggle = tab === "all" || tab === "data_change";
   const page = pageFromParam(sp.page);
+  if (tab === "ikman") return <div>
+    <h1 className="font-display text-2xl font-semibold sm:text-3xl">Admin Approvals</h1>
+    <ApprovalTabs tab={tab} q={q} pendingOnly={false} badgeByTab={{}} />
+    <IkmanApprovals q={q} page={page} />
+  </div>;
+
   const from = (page - 1) * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
   const term = q.replace(/[%_,()"\\]/g, " ").trim();
@@ -308,19 +367,29 @@ export default async function AdminApprovalsPage({
     return query.order("occurred_at", { ascending: false });
   };
 
+  const pendingIkman = () => {
+    let query = supabase.from("ikman_republish_items")
+      .select("id, ref_no, owner_name, owner_decided_by_name, owner_note, owner_decided_at, created_at, property:properties!property_id(property_type, opportunity_type, city)", { count: "exact" })
+      .eq("status", "approved_by_owner");
+    if (term) query = query.or(like(["ref_no", "owner_name", "owner_note"]));
+    return query.order("owner_decided_at", { ascending: false }).order("id");
+  };
+
   async function loadTab(): Promise<{
     error: string | null;
     total: number;
     social?: SocialRow[];
     dataChange?: DataChangeRow[];
+    ikman?: IkmanApprovalRow[];
   }> {
     if (tab === "all") {
-      const [s, d] = await Promise.all([pendingSocial().range(0, to), dataChanges().range(0, to)]);
+      const [s, d, i] = await Promise.all([pendingSocial().range(0, to), dataChanges().range(0, to), pendingIkman().range(0, to)]);
       return {
-        error: s.error?.message || d.error?.message || null,
-        total: (s.count ?? 0) + (d.count ?? 0),
+        error: s.error?.message || d.error?.message || i.error?.message || null,
+        total: (s.count ?? 0) + (d.count ?? 0) + (i.count ?? 0),
         social: s.data ?? [],
         dataChange: d.data ?? [],
+        ikman: i.data ?? [],
       };
     }
     if (tab === "data_change") {
@@ -341,6 +410,7 @@ export default async function AdminApprovalsPage({
       .eq("action", "Data Change")
       .is("archived_at", null)
       .is("resolved_at", null),
+    supabase.from("ikman_republish_items").select("id", { count: "exact", head: true }).eq("status", "approved_by_owner"),
   ]);
 
   if (loaded.error) {
@@ -355,12 +425,25 @@ export default async function AdminApprovalsPage({
   });
   const pendingSocialTotal = badgeHeads[SOCIAL_TABS.length]?.count ?? 0;
   const openDataChanges = badgeHeads[SOCIAL_TABS.length + 1]?.count ?? 0;
+  badgeByTab.ikman = badgeHeads[SOCIAL_TABS.length + 2]?.count ?? 0;
   badgeByTab.data_change = openDataChanges;
-  badgeByTab.all = pendingSocialTotal + openDataChanges;
+  badgeByTab.all = pendingSocialTotal + openDataChanges + badgeByTab.ikman;
   const total = loaded.total;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const feed: FeedRow[] = [];
+  for (const row of loaded.ikman ?? []) {
+    const property = Array.isArray(row.property) ? row.property[0] : row.property;
+    feed.push({
+      id: `ikman-${row.id}`, ikman_id: row.id,
+      occurred_at: row.owner_decided_at || row.created_at,
+      category: "ikman", action: "awaiting_approval", intent: "Ikman.lk Republish",
+      actor_name: row.owner_decided_by_name || row.owner_name, actor_kind: "staff",
+      subject_label: row.ref_no, subject_href: `/app/properties/${row.ref_no}`,
+      summary: row.owner_note,
+      detail_lines: [[property?.property_type, property?.opportunity_type, property?.city].filter(Boolean).join(" · ")],
+    });
+  }
 
   const socialRefs = [...new Set(socialRows.map((r) => r.ref_no))];
   const requesterByRef = new Map<string, string>();
@@ -512,39 +595,7 @@ export default async function AdminApprovalsPage({
         ) : null}
       </LiveFilterForm>
 
-      <div className="tab-scroll -mx-4 mt-4 px-4 sm:mx-0 sm:px-0">
-        {TABS.map((t) => {
-          const params = new URLSearchParams({ tab: t.id });
-          if (q) params.set("q", q);
-          if (pendingOnly) params.set("pending", "1");
-          const href = `/app/admin-approvals?${params}`;
-          const active = tab === t.id;
-          const badge = badgeByTab[t.id] ?? 0;
-          return (
-            <Link
-              key={t.id}
-              href={href}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                active
-                  ? "bg-[var(--brand)] text-white"
-                  : "border border-[var(--line)] text-[var(--muted)] hover:bg-[var(--bg-accent)]"
-              }`}
-            >
-              {t.label}
-              {badge ? (
-                <span
-                  className={`ml-1.5 inline-flex min-w-5 justify-center rounded-full px-1.5 text-[10px] leading-4 ${
-                    active ? "bg-white text-[var(--brand)]" : "bg-[var(--brand)] text-white"
-                  }`}
-                  title={`${badge} to do`}
-                >
-                  {badge}
-                </span>
-              ) : null}
-            </Link>
-          );
-        })}
-      </div>
+      <ApprovalTabs tab={tab} q={q} pendingOnly={pendingOnly} badgeByTab={badgeByTab} />
 
       <p className="mt-4 text-xs text-[var(--muted)]">
         {total.toLocaleString()} {total === 1 ? "item" : "items"} · page {page} of {totalPages}
@@ -658,10 +709,10 @@ export default async function AdminApprovalsPage({
                   ) : (
                     <>
                       <td className="px-5 py-4">
-                        <span className="text-xs text-[var(--muted)]">—</span>
+                        <span className="text-xs text-[var(--muted)]">{e.ikman_id ? "Ikman.lk" : "—"}</span>
                       </td>
                       <td className="px-5 py-4" data-row-ignore>
-                        {e.data_change ? (
+                        {e.ikman_id ? <AdminIkmanReviewButtons id={e.ikman_id} /> : e.data_change ? (
                           <DataChangeActions
                             id={e.data_change.id}
                             resolvedAt={e.data_change.resolved_at}

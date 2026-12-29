@@ -1,0 +1,57 @@
+/** Actual social queue page and Ikman controls with synthetic server services. */
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+const root=fileURLToPath(new URL('../../',import.meta.url)),webRequire=createRequire(path.join(root,'web/package.json'));
+const {chromium}=await import(process.argv[2]?pathToFileURL(process.argv[2]).href:'playwright-core');
+const out=await fs.mkdtemp(path.join(os.tmpdir(),'central7-ikman-social-browser-'));
+const mocks={
+  navigation:`export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>'/app/social-queue';export const useRouter=()=>({refresh:()=>{window.refreshes++;window.renderPage();},replace:href=>window.testNavigation=href});export const redirect=href=>{throw Error('Redirect '+href);};`,
+  link:`import React from 'react';export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>;}`,
+  auth:`export const requireProfile=async()=>({role:new URLSearchParams(location.search).get('role')||'Social Media Manager'});export const canAccessSocialQueue=async(profile)=>['Admin','Social Media Manager'].includes(profile.role);`,
+  actions:`const params=new URLSearchParams(location.search);const row={id:'request-1',ref_no:'C7-100',owner_note:'Please republish this property',admin_reviewed_at:'2026-12-29T08:00:00Z',admin_reviewed_by_name:'Actual Approver',admin_review_note:'Price verified',admin_completed_at:null,admin_completed_by_name:null,property_type:'Apartment',opportunity_type:'Sell',city:'Colombo 01',listing_status:'Active'};
+    export async function loadIkmanSocialQueue(opts){window.listCalls.push(opts);const complete=window.completedIds.includes('request-1');const data={...row};if(opts.done){data.admin_completed_at='2026-12-29T09:00:00Z';data.admin_completed_by_name='Social Operator';}const empty=params.has('empty')||(!opts.done&&complete);return {rows:empty?[]:[data],total:params.has('many')?29:empty?0:1,page:opts.page||1,pendingCount:complete?0:1,doneCount:1};}
+    export async function markIkmanQueueRepublished(id){window.calls.push(id);await new Promise(r=>setTimeout(r,150));if(params.has('error'))return {ok:false,error:'This request changed. Refresh the queue.'};window.completedIds.push(id);return {ok:true};}`,
+  database:`export const createClient=async()=>({from(table){window.tables.push(table);const query={select(){return query;},not(){return query;},is(){return query;},match(){return query;},order(){return query;},async range(){return {data:[{id:'social-1',ref_no:'C7-SOCIAL',approved_action:'Publish',approved_at:'2026-12-29T08:00:00Z',approved_by:'Social Approver',completed_at:null,completed_by:null,requested_platforms:['Facebook'],platform_dates:{},comment:null}],count:1,error:null};},async in(){return {data:[{ref_no:'C7-SOCIAL',city:'Queue City',property_type:'House',opportunity_type:'Sell',status:'Active'}],error:null};}};return query;}});`,
+  property:`import React from 'react';export const PropertyLink=({refNo,children})=><a href={'/app/properties/'+refNo}>{children}</a>;`,
+  queue:`import React from 'react';export const QueueItemCard=({children,meta})=><section>{children}<footer>{meta}</footer></section>;`,
+};
+await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js'),bundle:true,format:'iife',jsx:'automatic',nodePaths:[path.join(root,'web/node_modules')],tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}},
+  stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import Page from '@/app/app/social-queue/page';window.calls=[];window.listCalls=[];window.tables=[];window.completedIds=[];window.refreshes=0;const root=createRoot(document.getElementById('root'));
+    async function resolve(el){if(!el||typeof el!=='object')return el;if(Array.isArray(el))return Promise.all(el.map(resolve));if(typeof el.type==='function'&&el.type.constructor.name==='AsyncFunction')return resolve(await el.type(el.props));if(el.props?.children)return React.cloneElement(el,{},await resolve(el.props.children));return el;}
+    window.renderPage=()=>Page({searchParams:Promise.resolve(Object.fromEntries(new URLSearchParams(location.search)))}).then(resolve).then(el=>root.render(el)).catch(error=>{document.body.innerText=error.message;});window.renderPage();`,resolveDir:path.join(root,'web'),loader:'tsx'},
+  plugins:[{name:'synthetic-services',setup(builder){
+    builder.onResolve({filter:/^(\.\/ikman-actions|@\/app\/app\/social-queue\/ikman-actions)$/},()=>({path:'actions',namespace:'mock'}));
+    builder.onResolve({filter:/^(next\/(navigation|link)|@\/lib\/(auth|supabase\/server)|@\/app\/app\/(properties\/property-modal|social-queue\/queue-actions))$/},({path:source})=>({path:source==='next/navigation'?'navigation':source==='next/link'?'link':source.endsWith('/auth')?'auth':source.endsWith('/server')?'database':source.endsWith('/property-modal')?'property':'queue',namespace:'mock'}));
+    builder.onLoad({filter:/.*/,namespace:'mock'},({path:name})=>({contents:mocks[name],loader:'jsx',resolveDir:path.join(root,'web')}));
+    builder.onResolve({filter:/^react(?:-dom)?(?:\/.*)?$/},args=>({path:webRequire.resolve(args.path),namespace:'source'}));
+    builder.onResolve({filter:/^@\//},args=>{const base=path.join(root,'web/src',args.path.slice(2));return {path:base+(existsSync(base+'.tsx')?'.tsx':'.ts'),namespace:'source'};});
+    builder.onResolve({filter:/.*/},args=>{const relative=args.path.startsWith('.')?path.resolve(args.resolveDir,args.path):null;return {path:path.isAbsolute(args.path)?args.path:relative&&existsSync(relative+'.tsx')?relative+'.tsx':relative&&existsSync(relative+'.ts')?relative+'.ts':createRequire(path.join(args.resolveDir,'test.cjs')).resolve(args.path),namespace:'source'};});
+    builder.onLoad({filter:/.*/,namespace:'source'},async({path:source})=>({contents:await fs.readFile(source,'utf8'),loader:/\.tsx?$/.test(source)?'tsx':'jsx',resolveDir:path.dirname(source)}));
+  }}]});
+const styles=await webRequire('postcss')([webRequire('@tailwindcss/postcss')()]).process(await fs.readFile(path.join(root,'web/src/app/globals.css'),'utf8'),{from:path.join(root,'web/src/app/globals.css')});
+const server=http.createServer(async(req,res)=>{if(req.url.startsWith('/app.js')){res.setHeader('Content-Type','text/javascript');res.end(await fs.readFile(path.join(out,'app.js')));}else if(req.url.startsWith('/app.css')){res.setHeader('Content-Type','text/css');res.end(styles.css);}else{res.setHeader('Content-Type','text/html');res.end('<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><main style="padding:20px"><div id="root"></div></main><script src="/app.js"></script></body></html>');}});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch({headless:true,executablePath:process.env.CRM_TEST_BROWSER});
+try {
+  const page=await browser.newPage({viewport:{width:1280,height:900}}),base='http://127.0.0.1:'+server.address().port;page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(base+'?channel=ikman');await page.getByRole('heading',{name:'Social Media Queue',exact:true}).waitFor();const categories=page.getByRole('navigation',{name:'Queue categories'});
+  assert.equal(await categories.getByRole('link',{name:'Ikman.lk',exact:true}).getAttribute('aria-current'),'page');assert.equal(await categories.getByRole('link',{name:'Social Media',exact:true}).getAttribute('href'),'/app/social-queue');
+  await page.getByRole('listitem').getByText('Actual Approver',{exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:'C7-100',exact:true}).count(),0,'Managers cannot open full listing details');assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Decline',exact:true}).count(),0);assert.deepEqual(await page.evaluate(()=>window.tables),[],'The Ikman tab never fetches the social queue or raw properties');
+  await page.getByRole('button',{name:'Mark republished',exact:true}).click();await page.getByRole('button',{name:'Saving…',exact:true}).waitFor();await page.getByText('No Ikman.lk items ready to republish.',{exact:true}).waitFor();assert.deepEqual(await page.evaluate(()=>window.calls),['request-1']);assert.equal(await page.evaluate(()=>window.refreshes),1);
+  await page.goto(base+'?channel=ikman&tab=published');await page.getByText('Social Operator',{exact:true}).waitFor();await page.getByText('Actual Approver',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Mark republished',exact:true}).count(),0);await page.getByText(/29 Dec 2026, 14:30/).waitFor();
+  await page.goto(base+'?channel=ikman&role=Admin');await page.getByRole('link',{name:'C7-100',exact:true}).waitFor();
+  await page.goto(base+'?channel=ikman&error=1');await page.getByRole('button',{name:'Mark republished',exact:true}).click();await page.getByRole('alert').getByText('This request changed. Refresh the queue.',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.refreshes),0);
+  await page.goto(base+'?channel=ikman&tab=published&many=1&q=C7-100');assert.match(await page.getByRole('link',{name:'Next →',exact:true}).getAttribute('href'),/channel=ikman.*tab=published.*q=C7-100.*page=2/);await page.getByLabel('Search properties',{exact:true}).fill('C7-200');await page.waitForFunction(()=>window.testNavigation?.includes('channel=ikman')&&window.testNavigation?.includes('tab=published')&&window.testNavigation?.includes('q=C7-200'));
+  await page.goto(base+'?channel=ikman&empty=1');await page.getByText('No Ikman.lk items ready to republish.',{exact:true}).waitFor();
+  await page.goto(base+'?channel=ikman&role=User');await page.getByText('Redirect /app',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.listCalls.length),0);
+  await page.goto(base);await categories.getByRole('link',{name:'Social Media',exact:true}).waitFor();await page.getByText('C7-SOCIAL',{exact:true}).waitFor();await page.getByText('Queue City',{exact:false}).waitFor();assert.deepEqual(await page.evaluate(()=>window.tables),['social_media_queue','social_queue_listing_summaries']);assert.equal(await page.evaluate(()=>window.listCalls.length),0);
+  await page.setViewportSize({width:390,height:844});await page.goto(base+'?channel=ikman');await page.getByRole('button',{name:'Mark republished',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:path.join(out,'ikman-social-mobile.png'),fullPage:true});
+  await page.setViewportSize({width:1280,height:900});await page.screenshot({path:path.join(out,'ikman-social-desktop.png'),fullPage:true});assert.deepEqual(errors,[]);
+  console.log('Ikman social queue browser passed: two queue tabs, approved cards, manager restrictions, completion, separate actors, done history, search, pagination, errors and mobile layout.');console.log('Synthetic screenshots: '+out);
+} finally { await browser.close();server.close(); }

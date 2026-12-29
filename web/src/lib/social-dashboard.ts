@@ -28,6 +28,8 @@ export type SocialManagerDashboard = {
     pendingRepublish: number;
     pendingOther: number;
     doneTotal: number;
+    ikmanPending: number;
+    ikmanDone: number;
   };
 };
 
@@ -164,7 +166,7 @@ export async function loadSocialManagerDashboard(
 
   const { data: rawSummary, error: summaryError } = await supabase.rpc("social_dashboard_queue_summary");
   if (summaryError) throw summaryError;
-  const summary = rawSummary as { first_done: string | null; first_approved: string | null; pendingPublish: number; pendingRepublish: number; pendingOther: number; doneTotal: number };
+  const summary = rawSummary as { first_done: string | null; first_approved: string | null; pendingPublish: number; pendingRepublish: number; pendingOther: number; doneTotal: number; ikmanPending?: number; ikmanDone?: number };
   const firstDone = { completed_at: summary.first_done };
   const firstApproved = { approved_at: summary.first_approved };
 
@@ -197,6 +199,8 @@ export async function loadSocialManagerDashboard(
       pendingRepublish,
       pendingOther,
       doneTotal: Number(summary.doneTotal),
+      ikmanPending: num(summary.ikmanPending),
+      ikmanDone: num(summary.ikmanDone),
     },
   };
 }

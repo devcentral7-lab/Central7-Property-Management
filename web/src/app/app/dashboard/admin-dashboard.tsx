@@ -7,7 +7,8 @@ import type {
   AgentContactSplit,
   SocialDailyRow,
 } from "@/lib/analytics";
-import type { PerformancePeriod, SalesFigures } from "@/lib/finance-shared";
+import type { AgentSales, PerformancePeriod, SalesFigures } from "@/lib/finance-shared";
+import { AgentSalesCards } from "@/app/app/dashboard/agent-sales";
 import { PropertyLink } from "@/app/app/properties/property-modal";
 import { PerformanceFilters } from "@/app/app/dashboard/performance-filters";
 import { SalesFiguresView } from "@/app/app/dashboard/sales-figures";
@@ -778,9 +779,11 @@ export function AdminDashboard({
   data,
   view = "stats",
   sales,
+  agentSales,
 }: {
   data: AdminAnalytics;
   view?: DashboardView;
+  agentSales?: { rows: AgentSales[] | null; error: string | null };
   sales?: {
     figures: SalesFigures | null;
     error: string | null;
@@ -852,8 +855,8 @@ export function AdminDashboard({
             cols="sm:grid-cols-3 xl:grid-cols-6"
             tiles={[
               { label: "Properties added", value: ov.properties_added, tone: "brand", href: "/app/properties" },
-              { label: "Published by social media", value: ov.published_by_social, tone: "ink", href: "/app/social-queue?tab=published" },
-              { label: "Republish done", value: ov.republished, tone: "ink" },
+              { label: "Published on social media", value: ov.published_by_social, tone: "ink", href: "/app/social-queue?tab=published" },
+              { label: "Republished", value: ov.republished, tone: "ink" },
               { label: "Closed", value: ov.closed, tone: "ink" },
               { label: "Dropped", value: ov.dropped, tone: "muted" },
               { label: "Lost", value: ov.lost, tone: "muted" },
@@ -865,7 +868,7 @@ export function AdminDashboard({
             icon="share"
             cols="lg:grid-cols-4"
             tiles={[
-              { label: "Publish on social media", value: ov.publish_on_social, tone: "attention", href: "/app/social-queue" },
+              { label: "To be Published on social media", value: ov.publish_on_social, tone: "attention", href: "/app/social-queue" },
               { label: "Republish queue", value: ov.republish_on_social, tone: "attention", href: "/app/social-queue" },
               { label: "Drop properties to update on social media", value: ov.drop_to_update_social, tone: "attention", href: "/app/social-queue" },
               { label: "Lost properties to update on social media", value: ov.lost_to_update_social, tone: "attention", href: "/app/social-queue" },
@@ -888,7 +891,7 @@ export function AdminDashboard({
             cols="lg:grid-cols-2"
             tiles={[
               { label: "Owner decisions pending", value: ov.ikman_pending_owner, tone: "attention", href: "/app/ikman-republish?tab=pending" },
-              { label: "Ready to republish on Ikman", value: ov.ikman_ready_admin, tone: "attention", href: "/app/ikman-republish?tab=ready" },
+              { label: "Ready to republish on Ikman", value: ov.ikman_ready_admin, tone: "attention", href: "/app/social-queue?channel=ikman" },
             ]}
           />
         </div>
@@ -908,6 +911,14 @@ export function AdminDashboard({
           </div>
         ) : (
           <p className="text-sm text-[var(--muted)]">No listings added in this period.</p>
+        )}
+      </Section>
+
+      <Section title="Sales by Agent" subtitle={`${period} · Revenue credited in Finance`} icon="wallet" defaultOpen>
+        {agentSales?.rows ? (
+          <AgentSalesCards rows={agentSales.rows} />
+        ) : (
+          <p role="alert" className="text-sm text-[var(--muted)]">{agentSales?.error ?? "Could not load agent sales right now."}</p>
         )}
       </Section>
 
