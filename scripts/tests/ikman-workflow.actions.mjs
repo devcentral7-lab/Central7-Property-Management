@@ -42,7 +42,7 @@ reset('User',{error:'Request changed'});equal(await api.decideIkmanItem('request
 reset();await api.loadMyIkmanRequests({q:'x'.repeat(200),status:'invalid',page:-1});equal(state.calls,[{name:'my_ikman_requests',args:{p_status:'',p_query:'x'.repeat(100),p_page:1}}]);equal(state.queries,[]);
 reset('Admin');await api.loadIkmanApprovalPage({q:'C7-100',page:3});equal(state.queries[0].filters.includes('unused'),false);equal(state.queries[0].filters.some(f=>f[0]==='eq'&&f[1]==='status'&&f[2]==='approved_by_owner'),true);equal(state.queries[0].filters.some(f=>f[0]==='range'&&f[1]===50&&f[2]===74),true);
 reset('Admin');await api.listIkmanItems('approved_by_admin');equal(state.queries[0].filters.some(f=>f[0]==='in'&&f[1]==='status'&&f[2][0]==='approved_by_admin'),true);equal(state.queries[0].filters.some(f=>f[0]==='limit'&&f[1]===200),true);
-reset('Admin');equal(await api.loadIkmanQueueCounts(),{pending:0,ready:0,suppressed:0});equal(state.queries.length,4);
+reset('Admin');equal(await api.loadIkmanQueueCounts(),{pending:0});equal(state.queries.length,1);
 reset('Admin',{blankError:true});await assert.rejects(()=>api.loadIkmanQueueCounts(),/Unable to load Ikman queue counts.*0091 and 0092/);checks++;
 for(const status of ['pending_owner','approved_by_owner','approved_by_admin']){
   reset('Admin',{properties:[{id:'property-1',ref_no:'C7-100',status:'Active',created_by:'owner',created_by_name:'Owner'}],items:[{id:'request-1',ref_no:'C7-100',status,created_at:'2026-12-29'}]});

@@ -6,7 +6,6 @@ import { IkmanImportForm } from "@/app/app/ikman-republish/import-form";
 import { HistorySourceTabs } from "./history-source-tabs";
 import { SpreadsheetHistory } from "./spreadsheet-history";
 import {
-  ForceReaskButton,
   OwnerDecideButtons,
 } from "@/app/app/ikman-republish/item-actions";
 import {
@@ -35,8 +34,6 @@ function one(v: string | string[] | undefined) {
 const TABS = [
   { id: "import", label: "Import" },
   { id: "pending", label: "Owner pending" },
-  { id: "ready", label: "Ready to republish" },
-  { id: "suppressed", label: "Suppressed" },
   { id: "history", label: "History" },
 ] as const;
 
@@ -116,7 +113,8 @@ export default async function IkmanRepublishPage({
 
   const sp = await searchParams;
   const requested = one(sp.tab).toLowerCase();
-  if (requested === "ready") redirect("/app/social-queue?channel=ikman");
+  if (requested === "ready") redirect("/app/social-queue?tab=ikman");
+  if (requested === "suppressed") redirect("/app/ikman-republish?tab=history");
   const tab = TABS.some((t) => t.id === requested) ? requested : "import";
   const historyQ = one(sp.q).trim();
   const historyStatus = one(sp.status).trim();
@@ -124,9 +122,8 @@ export default async function IkmanRepublishPage({
   const eventsPage = pageFromParam(sp.eventsPage);
   const spreadsheet = one(sp.source) === "spreadsheet";
 
-  const [pendingAll, suppressedAll, counts, history] = await Promise.all([
+  const [pendingAll, counts, history] = await Promise.all([
     tab === "pending" ? listIkmanItems("pending_owner") : Promise.resolve([]),
-    tab === "suppressed" ? listIkmanItems(["declined_by_owner", "declined_by_admin"]) : Promise.resolve([]),
     loadIkmanQueueCounts(),
     tab === "history" && !spreadsheet
       ? loadIkmanHistory({
@@ -142,8 +139,6 @@ export default async function IkmanRepublishPage({
   const badge = {
     import: null as number | null,
     pending: counts.pending,
-    ready: counts.ready,
-    suppressed: counts.suppressed,
     history: history
       ? Object.values(history.statusCounts).reduce((a, b) => a + b, 0)
       : null,
@@ -153,14 +148,14 @@ export default async function IkmanRepublishPage({
     <div>
       <h1 className="font-display text-2xl font-semibold sm:text-3xl">Ikman Republish</h1>
 
-      <div className="tab-scroll -mx-4 mt-5 px-4 sm:mx-0 sm:mt-6 sm:px-0">
+      <nav aria-label="Ikman Republish sections" className="tab-scroll -mx-4 mt-5 px-4 sm:mx-0 sm:mt-6 sm:px-0">
         {TABS.map((t) => {
           const active = tab === t.id;
           const count = badge[t.id];
           return (
             <Link
               key={t.id}
-              href={t.id === "ready" ? "/app/social-queue?channel=ikman" : `/app/ikman-republish?tab=${t.id}`}
+              href={`/app/ikman-republish?tab=${t.id}`}
               className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                 active
                   ? "bg-[var(--brand)] text-white"
@@ -180,7 +175,7 @@ export default async function IkmanRepublishPage({
             </Link>
           );
         })}
-      </div>
+      </nav>
 
       <div className="mt-5">
         {tab === "history" ? <HistorySourceTabs spreadsheet={spreadsheet} /> : null}
@@ -193,15 +188,6 @@ export default async function IkmanRepublishPage({
             empty="No owner decisions waiting."
             showOwner
             action={(row) => <OwnerDecideButtons id={row.id} />}
-          />
-        ) : null}
-
-        {tab === "suppressed" ? (
-          <ItemTable
-            rows={suppressedAll}
-            empty="No declined / suppressed listings."
-            showOwner
-            action={(row) => <ForceReaskButton id={row.id} />}
           />
         ) : null}
 

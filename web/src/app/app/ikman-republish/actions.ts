@@ -758,11 +758,8 @@ export async function loadIkmanApprovalPage(opts: { q?: string; page?: number })
 export async function loadIkmanQueueCounts() {
   await requireAdmin();
   const supabase = await createClient();
-  const statuses = ["pending_owner", "approved_by_admin", "declined_by_owner", "declined_by_admin"] as const;
-  const counts = await Promise.all(statuses.map(async (status) => {
-    const { count, error } = await supabase.from("ikman_republish_items").select("id", { count: "exact", head: true }).eq("status", status);
-    if (error) throw new Error(error.message || "Unable to load Ikman queue counts. Check that database migrations 0091 and 0092 have been applied.");
-    return count ?? 0;
-  }));
-  return { pending: counts[0], ready: counts[1], suppressed: counts[2] + counts[3] };
+  const { count, error } = await supabase.from("ikman_republish_items")
+    .select("id", { count: "exact", head: true }).eq("status", "pending_owner");
+  if (error) throw new Error(error.message || "Unable to load Ikman queue counts. Check that database migrations 0091 and 0092 have been applied.");
+  return { pending: count ?? 0 };
 }

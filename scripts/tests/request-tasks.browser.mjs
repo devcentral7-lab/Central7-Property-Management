@@ -18,7 +18,8 @@ const mocks={
   loader:`export async function loadMyRequestTasks({status='',limit=25}={}){let tasks=window.fixture;if(new URLSearchParams(location.search).has('empty'))tasks=[];const counts=Object.fromEntries(['pending','in_progress','completed','declined','superseded'].map(value=>[value,tasks.filter(task=>task.status===value).length]));if(status)tasks=tasks.filter(task=>task.status===status);return {tasks:tasks.slice(0,limit),total:new URLSearchParams(location.search).has('many')?31:tasks.length,counts,status,page:1};}`,
   activity:`export async function startDataChangeTask(id){window.started.push(id);return window.startError?{ok:false,error:window.startError}:{ok:true};}export async function resolveDataChange(id){window.completed=id;return {ok:true,data:{queued:false,message:'Completed'}};}`,
   badge:`import React from 'react';export const SocialQueueStatusBadge=({status})=><span>{status}</span>;`,
-  ikman:`export const IkmanRequests=()=>null;`,
+  feed:`import {loadMyRequestTasks} from '@/lib/request-tasks';export async function loadMyRequests(opts){const data=await loadMyRequestTasks(opts);const tasks=opts.tab==='history'?data.tasks:data.tasks.filter(task=>['pending','in_progress'].includes(task.status));return {...data,rows:tasks.map(task=>({category:'change',task})),total:new URLSearchParams(location.search).has('many')?31:tasks.length,tabs:{},tab:opts.tab};}`,
+  ikman:`export const IkmanRequestCard=()=>null;`,
 };
 await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js'),bundle:true,format:'iife',jsx:'automatic',nodePaths:[path.join(root,'web/node_modules')],tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}},
   stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import Page from '@/app/app/my-requests/page';import {RequestTasksPanel} from '@/app/app/dashboard/request-tasks-panel';import {DataChangeActions} from '@/app/app/activity/data-change-actions';
@@ -27,7 +28,8 @@ await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js')
     if(params.has('admin'))app.render(<DataChangeActions id="event-1" hasSavedEdit={params.has('edited')} resolvedAt={params.has('resolved')?'2026-12-23T08:00:00Z':null} resolvedBy="Admin" note="Waiting for platform updates" queueStatus={params.has('resolved')?'approved':null} taskStatus={params.has('resolved')?'in_progress':'pending'}/>);
     else (params.has('dashboard')?RequestTasksPanel():Page({searchParams:Promise.resolve(Object.fromEntries(params))})).then(element=>app.render(element));`,resolveDir:path.join(root,'web'),loader:'tsx'},
   plugins:[{name:'synthetic-services',setup(builder){
-    builder.onResolve({filter:/^\.\/ikman-requests$/},()=>({path:'ikman',namespace:'mock'}));
+    builder.onResolve({filter:/^\.\/ikman-request-card$/},()=>({path:'ikman',namespace:'mock'}));
+    builder.onResolve({filter:/^@\/lib\/my-requests$/},()=>({path:'feed',namespace:'mock'}));
     builder.onResolve({filter:/^(next\/(navigation|link)|@\/lib\/request-tasks|@\/app\/app\/(properties\/property-modal|activity\/actions|social-queue\/queue-actions))$/},({path:source})=>({path:source==='next/navigation'?'navigation':source==='next/link'?'link':source.endsWith('request-tasks')?'loader':source.endsWith('property-modal')?'property':source.endsWith('activity/actions')?'activity':'badge',namespace:'mock'}));
     builder.onLoad({filter:/.*/,namespace:'mock'},({path:name})=>({contents:mocks[name],loader:'jsx',resolveDir:path.join(root,'web')}));
     builder.onResolve({filter:/^react(?:-dom)?(?:\/.*)?$/},args=>({path:webRequire.resolve(args.path),namespace:'source'}));
@@ -42,7 +44,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CR
 try{
   const page=await browser.newPage({viewport:{width:1280,height:1000}});page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const base='http://127.0.0.1:'+server.address().port;
-  await page.goto(base);await page.getByRole('heading',{name:'My Requests',exact:true}).waitFor();
+  await page.goto(base+'?tab=history');await page.getByRole('heading',{name:'My Requests',exact:true}).waitFor();
   const items=page.getByRole('listitem');assert.equal(await items.count(),5,'Repeated property requests stay separate');
   for(const [index,label] of ['Pending','In progress','Completed','Declined','Replaced'].entries())await items.nth(index).getByText(label,{exact:true}).waitFor();
   await page.getByRole('button',{name:'View Data Change request for C7-100',exact:true}).nth(3).click();
@@ -52,9 +54,9 @@ try{
   await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Refresh',exact:true}).click();assert.equal(await page.evaluate(()=>window.refreshes),1);
   await page.getByLabel('Status',{exact:true}).selectOption('completed');await page.waitForFunction(()=>window.navigation?.includes('status=completed'));
-  await page.goto(base+'?many=1&q=C7-100&status=in_progress');
+  await page.goto(base+'?tab=history&many=1&q=C7-100&status=in_progress');
   assert.match(await page.getByRole('link',{name:'Next →',exact:true}).getAttribute('href'),/status=in_progress.*q=C7-100.*page=2/);
-  await page.goto(base+'?empty=1');await page.getByText('No requests found.',{exact:true}).waitFor();
+  await page.goto(base+'?tab=history&empty=1');await page.getByText('No request history found.',{exact:true}).waitFor();
   await page.goto(base+'?dashboard=1');const dashboard=page.getByRole('region',{name:'My Requests',exact:true});await dashboard.waitFor();assert.equal(await dashboard.getByRole('link',{name:'View all',exact:true}).getAttribute('href'),'/app/my-requests');
   await page.goto(base+'?admin=1');await page.getByText('Pending',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Start task',exact:true}).count(),0);
@@ -66,7 +68,7 @@ try{
   await page.getByRole('button',{name:'Mark as done',exact:true}).click();await page.waitForFunction(()=>window.completed==='event-1');
   assert.deepEqual(await page.evaluate(()=>window.started),[],'Completion requires no Start task action');
   await page.goto(base+'?admin=1&resolved=1');await page.getByText('In progress',{exact:true}).waitFor();assert.equal(await page.getByText('Completed',{exact:true}).count(),0,'Saving data does not complete outstanding social work');
-  await page.setViewportSize({width:390,height:844});await page.goto(base);await page.getByRole('button',{name:'View Data Change request for C7-100',exact:true}).first().click();await popup.waitFor();
+  await page.setViewportSize({width:390,height:844});await page.goto(base+'?tab=history');await page.getByRole('button',{name:'View Data Change request for C7-100',exact:true}).first().click();await popup.waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:path.join(out,'request-details-mobile.png'),fullPage:true});
   assert.deepEqual(errors,[]);console.log('Request tasks browser passed: statuses, separate requests, details, reasons, Colombo times, filtering, pagination, refresh, dashboard, direct completion and mobile layout.');
   console.log('Synthetic screenshots: '+out);

@@ -66,8 +66,12 @@ export type CompanyOverview = {
   republish_on_social: number;
   drop_to_update_social: number;
   lost_to_update_social: number;
+  data_change_on_social: number;
+  closed_on_social: number;
   publish_pending_approval: number;
   republish_pending_approval: number;
+  ikman_pending_approval: number;
+  data_change_pending_approval: number;
   ikman_pending_owner: number;
   ikman_ready_admin: number;
 };
@@ -394,8 +398,12 @@ export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAn
           "republish_on_social",
           "drop_to_update_social",
           "lost_to_update_social",
+          "data_change_on_social",
+          "closed_on_social",
           "publish_pending_approval",
           "republish_pending_approval",
+          "ikman_pending_approval",
+          "data_change_pending_approval",
         ] as const
       ).map((k) => [k, num(ov[k])]),
     ) as Omit<CompanyOverview, "ikman_pending_owner" | "ikman_ready_admin">),
