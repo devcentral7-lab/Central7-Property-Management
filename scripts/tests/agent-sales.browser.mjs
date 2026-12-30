@@ -27,9 +27,9 @@ await build({ absWorkingDir:web, outfile:path.join(out,'app.js'), bundle:true, p
     import {AdminDashboard} from './src/app/app/dashboard/admin-dashboard';
     const matrix={buckets:[],agents:[],values:{}};
     const data={period:'month',year:2026,currentYear:2026,firstYear:2020,rangeLabel:'December 2026',fromIso:'2026-12-01',toIso:'2026-12-30',
-      overview:{properties_added:5,published_by_social:9,republished:2,closed:1,dropped:2,lost:1,publish_on_social:3,republish_on_social:99,drop_to_update_social:4,lost_to_update_social:6,publish_pending_approval:7,republish_pending_approval:1,ikman_pending_owner:0,ikman_ready_admin:0},
+      overview:{properties_added:5,published_by_social:9,republished:2,closed:1,dropped:2,lost:1,publish_on_social:3,republish_on_social:99,drop_to_update_social:4,lost_to_update_social:6,data_change_on_social:5,closed_on_social:2,publish_pending_approval:7,republish_pending_approval:1,ikman_pending_approval:2,data_change_pending_approval:4,ikman_pending_owner:0,ikman_ready_admin:3},
       byAgent:[{name:'Jeyandran',total:3,direct:3,partner:0},{name:'Sherden',total:2,direct:1,partner:1}],
-      kpis:{total:5,active:3,added30d:5,socialOpen:112,republishOpen:0,dropped:2,lost:1,closed:1,republishEvents:2},
+      kpis:{total:5,active:3,added30d:5,socialOpen:119,republishOpen:0,dropped:2,lost:1,closed:1,republishEvents:2},
       byStatus:[],byType:[],statusByType:[],byOpportunity:[],activeCities:[],activeCitiesOther:0,byDay:[],trend:[],trendUnit:'day',byCreator:[],
       details:{yearLabel:'2026',monthLabel:'December 2026',monthlyByAgent:matrix,dailyByAgent:matrix,statusColumns:[],typeRows:[],statusByType:{},cities:[],doNotPublish:[],socialDaily:[],socialUnit:'day'}};
     const rows=[{id:'a',name:'Jeyandran',total:1250000,sale:1000000,rental:250000,other:0,invoices:3},{id:'b',name:'Sherden',total:750000,sale:500000,rental:200000,other:50000,invoices:2}];
@@ -52,6 +52,18 @@ try {
   const page=await browser.newPage({viewport:{width:1440,height:1000}}), base='http://127.0.0.1:'+server.address().port;
   const errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(10000);
   await page.goto(base);
+  const queueGroup=page.getByRole('heading',{name:'Social Media Queue',exact:true}).locator('..').locator('..');
+  const queueCards=[['To be Published on Platforms','new','3'],['To be Republish on Platforms','republish','99'],['Drop properties to update on platforms','drop','4'],['Lost properties to update on platforms','lost','6'],['Remaining Data Change Requests','data-change','5'],['Pending Closed Properties','closed','2'],['Ikman Republish Queue','ikman','3']];
+  for(const [label,tab,count] of queueCards){const card=queueGroup.getByRole('link').filter({has:page.getByText(label,{exact:true})});await card.waitFor();assert.equal(await card.getAttribute('href'),'/app/social-queue?tab='+tab);assert.ok((await card.textContent()).includes(count));}
+  assert.equal(await queueGroup.getByRole('link').count(),7);await page.getByText('136 waiting',{exact:true}).waitFor();
+  const approvalGroup=page.getByRole('heading',{name:'Awaiting Approval',exact:true}).locator('..').locator('..');
+  for(const [label,query,count] of [['Publish pending approval','tab=new_ads','7'],['Republish pending approval','tab=republish','1'],['Ikman Republish pending approval','tab=ikman','2'],['Data Change pending approval','tab=data_change&pending=1','4']]){
+    const card=approvalGroup.getByRole('link').filter({has:page.getByText(label,{exact:true})});
+    assert.equal(await card.getAttribute('href'),'/app/admin-approvals?'+query);await card.getByText(count,{exact:true}).waitFor();
+  }
+  assert.equal(await approvalGroup.getByRole('link').count(),4);
+  await approvalGroup.screenshot({path:path.join(out,'awaiting-approval-desktop.png')});
+  await queueGroup.screenshot({path:path.join(out,'platform-queue-desktop.png')});
   const section=page.locator('details').filter({has:page.locator('summary').getByText('Sales by Agent',{exact:true})});
   await section.getByRole('article',{name:'Sales for Jeyandran'}).waitFor();
   const titles=await page.locator('[role="tabpanel"]:visible > div > details > summary').allTextContents();
@@ -65,11 +77,13 @@ try {
   await section.screenshot({path:path.join(out,'sales-by-agent-desktop.png')});
   await section.locator('summary').click();assert.equal(await first.isVisible(),false);await section.locator('summary').click();assert.equal(await first.isVisible(),true);
   await page.setViewportSize({width:390,height:844});
+  assert.ok(await queueGroup.evaluate(el=>el.scrollWidth<=el.clientWidth));await queueGroup.screenshot({path:path.join(out,'platform-queue-mobile.png')});
+  assert.ok(await approvalGroup.evaluate(el=>el.scrollWidth<=el.clientWidth));await approvalGroup.screenshot({path:path.join(out,'awaiting-approval-mobile.png')});
   assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth));
   await section.screenshot({path:path.join(out,'sales-by-agent-mobile.png')});
   await page.goto(base+'?empty');await section.getByText('No sales recorded in Finance for this period.',{exact:true}).waitFor();assert.equal(await section.getByRole('article').count(),0);
   await page.goto(base+'?error');await section.getByRole('alert').getByText('Could not load agent sales right now.',{exact:true}).waitFor();assert.equal(await section.getByText('No sales recorded in Finance for this period.',{exact:true}).count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Sales by Agent browser passed: actual dashboard placement, figures, breakdowns, folding, mobile layout, empty and error states.');
+  console.log('Admin dashboard browser passed: four approval and seven platform queue labels/counts/links, complete waiting total, sales placement/figures, folding, mobile layout, empty and error states.');
   console.log('Synthetic screenshots: '+out);
 } finally {await browser.close();server.close();}

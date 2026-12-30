@@ -27,7 +27,7 @@ export default async function FinanceSettingsPage({ searchParams }: { searchPara
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
-      <FinanceHeader title="Targets & agents" back={{ href: "/app/finance", label: "Finance" }} />
+      <FinanceHeader title="Agents Target" back={{ href: "/app/finance", label: "Finance" }} />
 
       <section className="rounded-2xl border border-[var(--line)] bg-[var(--card)] shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3.5 sm:px-5">

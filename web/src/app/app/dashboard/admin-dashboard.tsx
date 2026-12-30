@@ -793,12 +793,9 @@ export function AdminDashboard({
 }) {
   const { overview: ov } = data;
   const period = data.rangeLabel;
-  const socialOpen =
-    ov.publish_on_social +
-    ov.republish_on_social +
-    ov.drop_to_update_social +
-    ov.lost_to_update_social;
-  const approvalsOpen = ov.publish_pending_approval + ov.republish_pending_approval;
+  const socialOpen = data.kpis.socialOpen + ov.ikman_ready_admin;
+  const approvalsOpen = ov.publish_pending_approval + ov.republish_pending_approval
+    + ov.ikman_pending_approval + ov.data_change_pending_approval;
   const agentMax = Math.max(...data.byAgent.map((a) => a.total), 0);
 
   const salesSection = sales ? (
@@ -855,7 +852,7 @@ export function AdminDashboard({
             cols="sm:grid-cols-3 xl:grid-cols-6"
             tiles={[
               { label: "Properties added", value: ov.properties_added, tone: "brand", href: "/app/properties" },
-              { label: "Published on social media", value: ov.published_by_social, tone: "ink", href: "/app/social-queue?tab=published" },
+              { label: "Published on social media", value: ov.published_by_social, tone: "ink", href: "/app/social-queue?tab=history&kind=new" },
               { label: "Republished", value: ov.republished, tone: "ink" },
               { label: "Closed", value: ov.closed, tone: "ink" },
               { label: "Dropped", value: ov.dropped, tone: "muted" },
@@ -868,10 +865,13 @@ export function AdminDashboard({
             icon="share"
             cols="lg:grid-cols-4"
             tiles={[
-              { label: "To be Published on social media", value: ov.publish_on_social, tone: "attention", href: "/app/social-queue" },
-              { label: "Republish queue", value: ov.republish_on_social, tone: "attention", href: "/app/social-queue" },
-              { label: "Drop properties to update on social media", value: ov.drop_to_update_social, tone: "attention", href: "/app/social-queue" },
-              { label: "Lost properties to update on social media", value: ov.lost_to_update_social, tone: "attention", href: "/app/social-queue" },
+              { label: "To be Published on Platforms", value: ov.publish_on_social, tone: "attention", href: "/app/social-queue?tab=new" },
+              { label: "To be Republish on Platforms", value: ov.republish_on_social, tone: "attention", href: "/app/social-queue?tab=republish" },
+              { label: "Drop properties to update on platforms", value: ov.drop_to_update_social, tone: "attention", href: "/app/social-queue?tab=drop" },
+              { label: "Lost properties to update on platforms", value: ov.lost_to_update_social, tone: "attention", href: "/app/social-queue?tab=lost" },
+              { label: "Remaining Data Change Requests", value: ov.data_change_on_social, tone: "attention", href: "/app/social-queue?tab=data-change" },
+              { label: "Pending Closed Properties", value: ov.closed_on_social, tone: "attention", href: "/app/social-queue?tab=closed" },
+              { label: "Ikman Republish Queue", value: ov.ikman_ready_admin, tone: "attention", href: "/app/social-queue?tab=ikman" },
             ]}
           />
           <TileGroup
@@ -880,8 +880,10 @@ export function AdminDashboard({
             icon="clock"
             cols="lg:grid-cols-4"
             tiles={[
-              { label: "Publish pending approval", value: ov.publish_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=social" },
-              { label: "Republish pending approval", value: ov.republish_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=social" },
+              { label: "Publish pending approval", value: ov.publish_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=new_ads" },
+              { label: "Republish pending approval", value: ov.republish_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=republish" },
+              { label: "Ikman Republish pending approval", value: ov.ikman_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=ikman" },
+              { label: "Data Change pending approval", value: ov.data_change_pending_approval, tone: "attention", href: "/app/admin-approvals?tab=data_change&pending=1" },
             ]}
           />
           <TileGroup
@@ -891,7 +893,7 @@ export function AdminDashboard({
             cols="lg:grid-cols-2"
             tiles={[
               { label: "Owner decisions pending", value: ov.ikman_pending_owner, tone: "attention", href: "/app/ikman-republish?tab=pending" },
-              { label: "Ready to republish on Ikman", value: ov.ikman_ready_admin, tone: "attention", href: "/app/social-queue?channel=ikman" },
+              { label: "Ready to republish on Ikman", value: ov.ikman_ready_admin, tone: "attention", href: "/app/social-queue?tab=ikman" },
             ]}
           />
         </div>

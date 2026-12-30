@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "4.5mb" },
   },
   outputFileTracingIncludes: {
+    "/app/finance/payment-vouchers/*": ["./public/signature.png"],
     "/api/properties/[ref]/pdf": [
       "./public/logo-light.png",
       // pdfkit loads its built-in fonts via createRequire("#standard-fonts/…"),

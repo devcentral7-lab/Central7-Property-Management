@@ -175,11 +175,14 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
         subtitle={<>Invoices, payments and agent commission · {period}</>}
         actions={
           <>
-            <Link href="/app/finance/settings" className={secondaryButton}>
-              Targets &amp; agents
-            </Link>
             <Link href={invoiceHref("new", listQuery)} className={primaryButton}>
-              + New invoice
+              New Invoice
+            </Link>
+            <Link href="/app/finance/settings" className={secondaryButton}>
+              Agents Target
+            </Link>
+            <Link href="/app/finance/payment-vouchers/new" className={secondaryButton}>
+              Payment Voucher
             </Link>
           </>
         }

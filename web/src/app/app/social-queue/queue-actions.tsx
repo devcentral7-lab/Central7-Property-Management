@@ -53,6 +53,7 @@ export function QueueItemCard({
   refNo,
   done,
   canDecline = false,
+  readOnly = false,
   platforms,
   dates,
   meta,
@@ -62,6 +63,8 @@ export function QueueItemCard({
   refNo: string;
   done: boolean;
   canDecline?: boolean;
+  /** Archived completion records stay read-only when the live queue row is reused. */
+  readOnly?: boolean;
   platforms: string[];
   dates: PlatformDates;
   /** Small print shown opposite the platforms, e.g. who approved it and when. */
@@ -124,14 +127,14 @@ export function QueueItemCard({
               <CheckMark className="h-3.5 w-3.5 text-[var(--brand)]" />
               Completed
             </span>
-            <button
+            {!readOnly ? <button
               type="button"
               disabled={busy}
               onClick={() => finish("reopen")}
               className="rounded-full border border-[var(--line)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink)] transition hover:border-[var(--ink)]/30 disabled:opacity-60"
             >
               {busy ? "Saving…" : "Reopen"}
-            </button>
+            </button> : null}
           </div>
         ) : (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
