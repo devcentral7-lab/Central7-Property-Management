@@ -42,6 +42,7 @@ export const SOCIAL_MEDIA_PLATFORMS = [
 ] as const;
 export const STATUS_CHANGE_OPTIONS = [
   "Republish",
+  "Drop",
   "Lost",
   "Closed",
   "Data Change",

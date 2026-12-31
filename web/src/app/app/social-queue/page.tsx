@@ -23,7 +23,7 @@ export default async function SocialQueuePage({ searchParams }: { searchParams: 
     <header><h1 className="font-display text-2xl font-semibold sm:text-3xl">Social Media Queue</h1>
       <p className="mt-2 text-sm text-[var(--muted)]">{history ? "Completed social media and Ikman republish tasks, with completion dates and reports." : "Only pending work appears here. Tick each requested platform, then mark the task done. Completed work moves to History with Reports."}</p>
     </header>
-    <QueueTabs active={filters.tab} q={filters.q} />
+    <QueueTabs active={filters.tab} q={filters.q} counts={data?.pending_counts} />
     <LiveFilterForm action="/app/social-queue" className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
       <input type="hidden" name="tab" value={filters.tab} readOnly />
       <div className={`grid gap-3 ${history ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-[1fr_auto] sm:items-end"}`}>

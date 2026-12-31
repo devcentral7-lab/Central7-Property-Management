@@ -6,6 +6,7 @@ import { VOUCHER_DOCUMENTS, VOUCHER_METHODS } from "@/lib/payment-voucher-shared
 import { formatDate } from "@/lib/finance-shared";
 import { primaryButton, secondaryButton } from "../finance-ui";
 import { savePaymentVoucher } from "./actions";
+import {DocumentUploader,type UploadSummary} from "./document-uploader";
 
 const input = "mt-1.5 w-full rounded-xl border border-[var(--line)] bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/10";
 const card = "rounded-2xl border border-[var(--line)] bg-[var(--card)] p-5 sm:p-6";
@@ -18,10 +19,15 @@ export function VoucherForm({ name, today }: { name: string; today: string }) {
   const [error, setError] = useState("");
   const [method, setMethod] = useState("Cash");
   const [other, setOther] = useState(false);
+  const [uploads,setUploads]=useState<UploadSummary>({busy:false,unfinished:false,categories:[]});
+  const [checked,setChecked]=useState<string[]>([]);
+  const docs=[...new Set([...checked,...uploads.categories])];
+  const otherSelected=other||docs.includes("Other");
 
   return (
     <form className="space-y-4" onSubmit={async event => {
       event.preventDefault();
+      if(uploads.unfinished){setError("Wait for every document to finish uploading, or remove unfinished uploads.");return;}
       if (busy.current) return;
       busy.current = true;
       setPending(true);
@@ -31,7 +37,7 @@ export function VoucherForm({ name, today }: { name: string; today: string }) {
       try {
         const result = await savePaymentVoucher({
           ...Object.fromEntries(data),
-          supporting_documents: data.getAll("supporting_documents"),
+          supporting_documents: docs,
         }, submission.current);
         if (!result.ok) { setError(result.error); return; }
         router.push(`/app/finance/payment-vouchers/${result.id}`);
@@ -81,13 +87,14 @@ export function VoucherForm({ name, today }: { name: string; today: string }) {
             <legend className="text-sm font-semibold">Supporting documents checklist</legend>
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-3">
               {VOUCHER_DOCUMENTS.map(value => <label key={value} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="supporting_documents" value={value} className="h-4 w-4 accent-[var(--brand)]" onChange={value === "Other" ? event => setOther(event.target.checked) : undefined} />{value}
+                <input type="checkbox" name="supporting_documents" value={value} checked={docs.includes(value)} disabled={uploads.categories.includes(value)} className="h-4 w-4 accent-[var(--brand)]" onChange={event=>{setChecked(prev=>event.target.checked?[...prev,value]:prev.filter(v=>v!==value));if(value==="Other")setOther(event.target.checked);}} />{value}
               </label>)}
             </div>
           </fieldset>
-          {other ? <label className="mt-4 block text-sm font-semibold">Other documents *
+          {otherSelected ? <label className="mt-4 block text-sm font-semibold">Other documents *
             <input className={input} name="other_documents" maxLength={1000} required />
           </label> : null}
+          <DocumentUploader requestKey={()=>submission.current??=crypto.randomUUID()} onChange={setUploads}/>
         </section>
         <section className={card}>
           <h2 className="font-display text-lg font-semibold">Prepared by</h2>
@@ -105,7 +112,7 @@ export function VoucherForm({ name, today }: { name: string; today: string }) {
         {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={secondaryButton} onClick={() => router.back()}>Cancel</button>
-          <button type="submit" className={primaryButton}>{pending ? "Preparing voucher…" : "Prepare Payment Voucher"}</button>
+          <button type="submit" disabled={uploads.unfinished} className={`${primaryButton} disabled:cursor-not-allowed disabled:opacity-50`}>{pending ? "Preparing voucher…" : uploads.busy ? "Uploading documents…" : "Prepare Payment Voucher"}</button>
         </div>
       </fieldset>
     </form>

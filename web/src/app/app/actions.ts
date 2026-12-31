@@ -617,7 +617,7 @@ async function changePropertyStatus(formData: FormData) {
     }
     // Never posted anywhere: nothing to take down.
     if (platforms.length) {
-      const directToSocial = action === "Drop" || action === "Closed";
+      const directToSocial = ["Drop", "Lost", "Closed"].includes(action);
       const { error: queueErr } = await service.from("social_media_queue").upsert(
         {
           property_id: property.id,

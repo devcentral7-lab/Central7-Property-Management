@@ -7,10 +7,12 @@ import {parseVoucherInput} from "@/lib/payment-voucher-shared";
 import {UUID_RE} from "@/lib/finance-shared";
 import {createClient} from "@/lib/supabase/server";
 import {createAdminClient} from "@/lib/supabase/admin";
+import {documentService} from "@/lib/voucher-documents";
+import {getDriveClient} from "@/lib/drive/photos";
 
 export async function savePaymentVoucher(input: unknown, requestKey: string): Promise<{ok:true;id:string}|{ok:false;error:string}> {
   try {
-    await requireVoucherAdmin();
+    const profile = await requireVoucherAdmin();
     if (!UUID_RE.test(requestKey)) throw new Error("Invalid voucher submission");
     const payload = parseVoucherInput(input);
     const bytes = await readFile(path.join(process.cwd(),"public","signature.png"));
@@ -19,9 +21,15 @@ export async function savePaymentVoucher(input: unknown, requestKey: string): Pr
     const asset = await admin.rpc("finance_register_voucher_signature",{p_png_data:`data:image/png;base64,${bytes.toString("base64")}`});
     if (asset.error || !asset.data) throw new Error("Could not load the company signature");
     const client = await createClient();
-    const {data,error} = await client.rpc("finance_create_payment_voucher",{p_data:payload,p_request_key:requestKey,p_signature_id:asset.data});
+    const {data,error} = await client.rpc("finance_create_payment_voucher_with_documents",{p_data:payload,p_request_key:requestKey,p_signature_id:asset.data});
     if (error) throw new Error(error.message);
     if (!data || !UUID_RE.test(String(data))) throw new Error("Could not prepare the payment voucher");
+    // The database transaction is authoritative. A temporary Drive outage must
+    // never turn a successfully prepared voucher into an apparent failure.
+    try {
+      const storage = await documentService<{folder_id:string|null;voucher_no:string}|null>("prepared",profile.id,{request_key:requestKey});
+      if(storage?.folder_id){const drive=await getDriveClient();await drive.files.update({fileId:storage.folder_id,requestBody:{name:storage.voucher_no},supportsAllDrives:true});}
+    } catch { console.warn("Voucher saved; its supporting-document folder will retain its draft name until storage is available."); }
     revalidatePath("/app/finance/payment-vouchers");
     return {ok:true,id:String(data)};
   } catch (error) {

@@ -44,18 +44,37 @@ try{
  for(const id of others)equal((await item(id)).approved_at,null);
  equal((await item(complete)).approved_by,'Admin');
  equal(Number((await rows("select count(*) n from audit_log where action='auto_queue'"))[0].n),2);
- for(const action of ['Drop','Closed']){
+ // Upgrade the current attribution rules before extending direct routing to Lost.
+ await db.exec("reset role;select set_config('test.actor_id','',false);create function set_updated_at() returns trigger language plpgsql as $$begin new.updated_at=now();return new;end;$$;create trigger social_media_queue_set_updated_at before update on social_media_queue for each row execute function set_updated_at();");
+ await db.exec(await fs.readFile(new URL('../../supabase/migrations/0081_social_queue_completion_attribution.sql',import.meta.url),'utf8'));
+ await actor('service_role');
+ const lostQueue=others[2],lostEvent=(await item(lostQueue)).source_request_id;
+ await rows("update social_media_queue set platform_dates='{\"Facebook\":{}}' where id=$1",[lostQueue]);
+ const approvedLost=await queue('Lost','C7-APPROVED-LOST',await request('Lost','C7-APPROVED-LOST'),true);
+ const doneLost=await queue('Lost','C7-DONE-LOST',await request('Lost','C7-DONE-LOST'),true,true);
+ const beforeDone=await item(doneLost);
+ const emptyLost=await queue('Lost','C7-EMPTY-LOST',await request('Lost','C7-EMPTY-LOST'));
+ await rows("update social_media_queue set requested_platforms='{}' where id=$1",[emptyLost]);
+ await db.exec("reset role;select set_config('test.actor_id','',false)");
+ const lostSql=await fs.readFile(new URL('../../supabase/migrations/0105_direct_lost_social_queue.sql',import.meta.url),'utf8');
+ await db.exec(lostSql);await db.exec(lostSql);await actor('service_role');
+ equal((await item(lostQueue)).approved_by,'System (automatic routing)');assert.ok((await item(lostQueue)).approved_at);checks++;
+ equal((await item(lostQueue)).source_request_id,lostEvent);equal((await task(lostEvent)).status,'in_progress');equal((await task(lostEvent)).platforms_done,['Facebook']);equal((await task(lostEvent)).status_note,'1 of 2 platforms completed');
+ equal((await item(approvedLost)).approved_by,'Admin');equal((await item(doneLost)).completed_at,beforeDone.completed_at);equal((await item(doneLost)).approved_by,'Admin');equal((await item(emptyLost)).approved_at,null);
+ for(const id of others.filter(id=>id!==lostQueue))equal((await item(id)).approved_at,null);
+ equal(Number((await rows("select count(*) n from audit_log where action='auto_queue' and subject_label='C7-Lost'"))[0].n),1,'Backlog routing is audited exactly once');
+ for(const action of ['Drop','Lost','Closed']){
   const ref='C7-NEW-'+action,event=await request(action,ref),id=await queue(action,ref,event);
   equal((await task(event)).status,'in_progress');assert.ok((await item(id)).approved_at);checks++;
   await actor('authenticated',social);
   await rows("update social_media_queue set platform_dates='{\"Facebook\":{},\"Instagram\":{}}' where id=$1",[id]);
   await rows('update social_media_queue set completed_at=now() where id=$1',[id]);
-  await actor('service_role');equal((await task(event)).status,'completed');
+  await actor('service_role');equal((await task(event)).status,'completed');equal((await task(event)).updated_by_name,'Social');equal((await item(id)).completed_by,'Social');
   equal(Number((await rows("select count(*) n from audit_log where action='auto_queue' and subject_label=$1",[ref]))[0].n),1,'Platform updates do not duplicate routing history');
   await rows('update social_media_queue set completed_at=null where id=$1',[id]);equal((await task(event)).status,'in_progress');
  }
  // An old client cannot return these removals to the approval queue.
- await rows('update social_media_queue set approved_at=null,approved_by=null where id=$1',[dropQueue]);assert.ok((await item(dropQueue)).approved_at);checks++;
+ for(const id of [dropQueue,lostQueue]){await rows('update social_media_queue set approved_at=null,approved_by=null where id=$1',[id]);assert.ok((await item(id)).approved_at);checks++;}
  const next=await request('Closed','C7-DROP');await rows("update social_media_queue set source_request_id=$1,approved_action='Closed',approved_at=null,approved_by=null,platform_dates='{}' where id=$2",[next,dropQueue]);
  equal((await task(oldDrop)).status,'superseded');equal((await task(next)).status,'in_progress');
  await actor('authenticated',owner);

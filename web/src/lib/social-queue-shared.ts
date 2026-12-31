@@ -7,6 +7,7 @@ export const SOCIAL_QUEUE_TABS = [
   { id: "ikman", label: "Ikman Republish" }, { id: "history", label: "History with Reports" },
 ] as const;
 export type SocialQueueTab = (typeof SOCIAL_QUEUE_TABS)[number]["id"];
+export type QueuePendingCounts = Record<Exclude<SocialQueueTab, "history">, number>;
 export const QUEUE_HISTORY_TYPES = [...SOCIAL_QUEUE_TABS.filter(tab => !["all", "history"].includes(tab.id)), { id: "other", label: "Other requests" }];
 export type QueueFilters = { tab: SocialQueueTab; q: string; page: number; from: string; to: string; kind: string };
 export type SocialQueueEntry = {
@@ -16,7 +17,7 @@ export type SocialQueueEntry = {
   property: { opportunity_type?: string | null; property_type?: string | null; city?: string | null; status?: string | null };
 };
 export type QueueReport = { total: number; social: number; ikman: number; by_type: { category: string; count: number }[]; by_member: { name: string; count: number }[] };
-export type SocialQueuePageData = { rows: SocialQueueEntry[]; total: number; page: number; report: QueueReport | null };
+export type SocialQueuePageData = { rows: SocialQueueEntry[]; total: number; page: number; report: QueueReport | null; pending_counts: QueuePendingCounts };
 export function queueCategoryLabel(id: string) {
   return QUEUE_HISTORY_TYPES.find(tab => tab.id === id)?.label || "Other requests";
 }
