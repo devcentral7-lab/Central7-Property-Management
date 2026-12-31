@@ -6,6 +6,7 @@ import {
 } from "@/lib/amenity-category";
 import { COMPANY } from "@/lib/company";
 import { downloadPhoto, isDriveConfigured, listPropertyPhotos } from "@/lib/drive/photos";
+import { opportunityLabel } from "@/lib/opportunity";
 import { resizeToJpeg } from "@/lib/drive/resize";
 import { withSavedOrder } from "@/lib/drive/saved-order";
 import { loadFormOptions } from "@/lib/form-options";
@@ -208,7 +209,7 @@ export async function loadPropertyPdfData(
   return {
     copy,
     refNo: p.ref_no,
-    eyebrow: `${propertyType} for ${rent ? "rent" : "sale"}${place ? " in" : ""}`,
+    eyebrow: `${propertyType} · ${opportunityLabel(opportunity)}${place ? " in" : ""}`,
     heading: place || propertyType,
     priceLabel: rent ? "Monthly rent" : "Asking price",
     price: money(p.price_total, currency),

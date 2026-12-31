@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "scripts/migrate/cutover-*.ts",
+    "scripts/migrate/snapshot-databases.ts",
+    "scripts/migrate/compare-databases.ts",
+    "scripts/migrate/find-legacy-finance.ts",
+    "scripts/migrate/verify-cutover.ts",
+    "scripts/migrate/audit-cutover.ts",
+    "scripts/migrate/audit-cutover-media.ts",
+    "scripts/migrate/report-cutover-audit.ts",
+    "scripts/migrate/apply-audit-fixes.ts",
+    "scripts/migrate/verify-audit-fixes.ts",
+    "scripts/tests/audit-fixes.local.ts",
+    "scripts/tests/audit-fixes.photos.live.ts",
+    "scripts/tests/cutover*.ts"
+  ]
+}

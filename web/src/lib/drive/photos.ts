@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import type { drive_v3 } from "googleapis";
 import { isImageMime, maxBytesForMime } from "@/lib/drive/constants";
 import type { DrivePhoto } from "@/lib/drive/types";
+import { hiddenMediaIds } from "@/lib/drive/media-visibility";
 
 export type { DrivePhoto } from "@/lib/drive/types";
 export {
@@ -61,25 +62,38 @@ function escapeDriveQuery(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
-export async function findPropertyFolderId(
+export async function findPropertyFolderIds(
   refNo: string,
-): Promise<string | null> {
+): Promise<string[]> {
   const drive = await getDriveClient();
   const root = photosRootId();
   const name = refNo.toUpperCase();
-  const res = await drive.files.list({
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  do {
+  const res: { data: drive_v3.Schema$FileList } = await drive.files.list({
     q: [
       `'${escapeDriveQuery(root)}' in parents`,
       `name = '${escapeDriveQuery(name)}'`,
       "mimeType = 'application/vnd.google-apps.folder'",
       "trashed = false",
     ].join(" and "),
-    fields: "files(id, name)",
-    pageSize: 1,
+    fields: "nextPageToken, incompleteSearch, files(id, name)",
+    pageSize: 100,
+    pageToken,
     supportsAllDrives: true,
     includeItemsFromAllDrives: true,
   });
-  return res.data.files?.[0]?.id ?? null;
+  if (res.data.incompleteSearch) throw new DrivePhotosError("Photo folder search was incomplete");
+  for (const file of res.data.files ?? []) if (file.id) ids.push(file.id);
+  pageToken = res.data.nextPageToken || undefined;
+  } while (pageToken);
+  return [...new Set(ids)].sort();
+}
+
+/** Stable destination for new uploads; reads include every matching folder. */
+export async function findPropertyFolderId(refNo: string): Promise<string | null> {
+  return (await findPropertyFolderIds(refNo))[0] ?? null;
 }
 
 export async function getOrCreatePropertyFolder(refNo: string): Promise<string> {
@@ -107,33 +121,44 @@ async function listPropertyFiles(
   imagesOnly: boolean,
 ): Promise<DrivePhoto[]> {
   if (!isDriveConfigured()) return [];
-  const folderId = await findPropertyFolderId(refNo);
-  if (!folderId) return [];
+  const folderIds = await findPropertyFolderIds(refNo);
+  if (!folderIds.length) return [];
 
   const drive = await getDriveClient();
   const files: DrivePhoto[] = [];
+  const seen = new Set<string>();
+  const imageContent = new Set<string>();
+  const hidden = await hiddenMediaIds(refNo);
   let pageToken: string | undefined;
   const mimeFilter = imagesOnly
     ? "(mimeType contains 'image/')"
     : "mimeType != 'application/vnd.google-apps.folder'";
 
+  for (const folderId of folderIds) {
+  pageToken = undefined;
   do {
-    const res = await drive.files.list({
+    const res: { data: drive_v3.Schema$FileList } = await drive.files.list({
       q: [
         `'${escapeDriveQuery(folderId)}' in parents`,
         "trashed = false",
         mimeFilter,
       ].join(" and "),
-      fields: "nextPageToken, files(id, name, mimeType)",
+      fields: "nextPageToken, incompleteSearch, files(id, name, mimeType, md5Checksum, size)",
       pageSize: 100,
       pageToken,
       orderBy: "name_natural",
       supportsAllDrives: true,
       includeItemsFromAllDrives: true,
     });
+    if (res.data.incompleteSearch) throw new DrivePhotosError("Photo search was incomplete");
     for (const f of res.data.files ?? []) {
       if (!f.id || !f.mimeType) continue;
+      if (seen.has(f.id) || hidden.has(f.id)) continue;
       if (imagesOnly && !isImageMime(f.mimeType)) continue;
+      const contentKey = isImageMime(f.mimeType) && f.md5Checksum ? `${f.mimeType}:${f.md5Checksum}:${f.size ?? ""}` : null;
+      if (contentKey && imageContent.has(contentKey)) continue;
+      if (contentKey) imageContent.add(contentKey);
+      seen.add(f.id);
       files.push({
         id: f.id,
         name: f.name || (imagesOnly ? "photo" : "file"),
@@ -142,6 +167,7 @@ async function listPropertyFiles(
     }
     pageToken = res.data.nextPageToken || undefined;
   } while (pageToken);
+  }
 
   return files;
 }
@@ -209,8 +235,9 @@ export async function assertFileInPropertyFolder(
   imagesOnly = false,
 ): Promise<{ id: string; name: string; mimeType: string }> {
   const drive = await getDriveClient();
-  const folderId = await findPropertyFolderId(refNo);
-  if (!folderId) throw new DrivePhotosError("Property photo folder not found");
+  const folderIds = await findPropertyFolderIds(refNo);
+  if (!folderIds.length) throw new DrivePhotosError("Property photo folder not found");
+  if ((await hiddenMediaIds(refNo)).has(fileId)) throw new DrivePhotosError("File not found");
 
   const meta = await drive.files.get({
     fileId,
@@ -219,7 +246,7 @@ export async function assertFileInPropertyFolder(
   });
   if (meta.data.trashed) throw new DrivePhotosError("File not found");
   const parents = meta.data.parents || [];
-  if (!parents.includes(folderId)) {
+  if (!folderIds.some(folderId => parents.includes(folderId))) {
     throw new DrivePhotosError("File is not in this property folder");
   }
   if (!meta.data.mimeType) throw new DrivePhotosError("File not found");
@@ -263,6 +290,7 @@ export async function resolvePhotoRef(
   const parentParents = parent.data.parents || [];
   if (!parentParents.includes(root)) return null;
   const name = (parent.data.name || "").toUpperCase();
+  if ((await hiddenMediaIds(name)).has(fileId)) return null;
   return name || null;
 }
 

@@ -20,27 +20,41 @@ No API may load the entire `properties` table. Login uses a slim bootstrap; list
 ## Setup
 
 1. Create a **new** Supabase project (do not mutate the live legacy DB).
-2. Run migrations in the SQL editor (or CLI): `0001_init.sql` then `0002_rls.sql`.
+2. For a fresh environment, apply the complete reviewed numbered schema sequence.
+   For the existing new-system database, follow [the cutover runbook](docs/migration-cutover.md);
+   do not reset it or replay the initial schema. Applying only `0001` and `0002`
+   does not provide the current application schema.
 3. Copy `.env.example` → `.env` and fill keys.
 4. `npm install`
 
 ## Migrate legacy data
 
-```bash
-# 1) Export from old project
-npx tsx scripts/migrate/export-legacy.ts
+The authorized production cutover committed on **31 December 2026**. See
+[the cutover runbook](docs/migration-cutover.md) for its run identity, backup,
+validation evidence and execution safeguards. The comparison commands below
+remain read-only. Older overwrite/import scripts remain blocked; they are not
+the transactional cutover executor.
 
-# 2) Profile quality
-npm run migrate:profile
-
-# 3) Clean locally
-npm run migrate:clean
-
-# 4) Load into NEW project
-npm run migrate:load
+```sh
+npm run migrate:compare -- --fresh
+# Refresh finance from the exact Google spreadsheet used by the legacy code:
+npm run migrate:finance-source -- --read
+# Pass the exported path to compare using verified live finance:
+npm run migrate:compare -- --fresh "--workbook=<exported workbook path>"
+# Rebuild reports offline using the directory printed by the snapshot command:
+npm run migrate:compare -- --snapshot=data/clean/migration-snapshots/<run>
+npm run migrate:typecheck
+npm run migrate:test-safety
 ```
 
-Staff/agent passwords are **not** imported — use Supabase Auth invites / reset after load.
+See [the cutover runbook](docs/migration-cutover.md) for coverage, conflict review,
+backup and restore requirements, and the completed cutover procedure.
+`migrate:export` now creates immutable redacted comparison snapshots; it no longer
+overwrites `data/raw/`. `migrate:sync` is an alias for the read-only comparison.
+Staff/agent passwords and Auth accounts are not imported or changed.
+The user's authority decisions are saved in `config/migration-authority.json`:
+legacy properties/complexes/finance win, and current staff accounts are retained.
+This records business winner selection only and never enables migration writes.
 
 ## Next (Phase 5)
 

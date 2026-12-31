@@ -15,6 +15,7 @@
  * Needs migration 0030 (extra activity_action values).
  */
 import pg from 'pg';
+import { blockLegacyWrite } from './cutover-safety.js';
 import { SOCIAL_MEDIA_PLATFORMS } from './constants.js';
 import { loadEnvFile } from './load-env.js';
 import { coerceTimestamp, dataPath, readJsonFile, s } from './utils.js';
@@ -66,6 +67,8 @@ async function insertAll(client: pg.Client, table: string, columns: string[], ro
 }
 
 async function main(): Promise<void> {
+  // Even the old rollback dry run executes task-producing triggers. Use migrate:compare instead.
+  blockLegacyWrite('import-legacy-social (operational trigger importer)', process.argv.slice(2), true);
   const legacyEvents = readJsonFile<Row[]>(dataPath('raw', 'Status_Update.json'));
   const legacySmq = readJsonFile<Row[]>(dataPath('raw', 'Social_Media_Queue.json'));
 

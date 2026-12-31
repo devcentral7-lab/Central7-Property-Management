@@ -16,6 +16,7 @@ import {
   searchFiltersFromParams,
 } from "@/lib/property-search-filters";
 import { createClient } from "@/lib/supabase/server";
+import { creatorFilter } from "@/lib/property-ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -112,11 +113,13 @@ export async function GET(req: NextRequest) {
       const owner =
         profile.role === "Admin" && requested ? requested : profile.display_name;
       ownerLabel = owner;
+      const { data: ownerProfile, error: ownerError } = await supabase.from("profiles").select("id").eq("display_name", owner).maybeSingle();
+      if (ownerError) throw new Error("Could not load the listing owner");
       const filters = mineFiltersFromParams(Object.fromEntries(req.nextUrl.searchParams));
       filterSummary = describeMineFilters(filters);
       for (let from = 0; ; from += BATCH) {
         const { data, error } = await applyMineFilters(
-          supabase.from("properties").select(COLUMNS).eq("created_by_name", owner),
+          supabase.from("properties").select(COLUMNS).or(creatorFilter(ownerProfile?.id ?? null, owner)),
           filters,
         )
           .order("created_at", { ascending: false })

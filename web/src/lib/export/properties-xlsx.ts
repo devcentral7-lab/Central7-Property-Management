@@ -308,7 +308,7 @@ function addSummarySheet(wb: ExcelJS.Workbook, rows: ExportPropertyRow[], meta: 
     ["Total listings", rows.length],
     ["Active", count((p) => p.status === "Active")],
     ["For sale", count((p) => p.opportunity_type === "Sell")],
-    ["For rent", count((p) => /rent|lease/i.test(String(p.opportunity_type ?? "")))],
+    ["For rent", count((p) => p.opportunity_type === "Rent Out")],
   ];
 
   ws.getRow(5).height = 20;

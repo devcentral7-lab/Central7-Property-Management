@@ -9,6 +9,7 @@ import type {
   PropertyDetailsModel,
 } from "@/lib/property-details";
 import type { SocialMediaStatus } from "@/lib/social-status";
+import { opportunityLabel } from "@/lib/opportunity";
 
 type IconName = FactIcon | DetailSectionId | "amenities" | "pin" | "social";
 
@@ -239,7 +240,7 @@ export function PropertyDetailsView({
               </Tag>
             ) : null}
             {model.propertyType ? <Tag>{model.propertyType}</Tag> : null}
-            {model.opportunity ? <Tag>{rent ? "For rent" : "For sale"}</Tag> : null}
+            {model.opportunity ? <Tag>{opportunityLabel(model.opportunity)}</Tag> : null}
             {model.city ? (
               <Tag>
                 <Icon name="pin" className="h-3 w-3 text-[var(--muted)]" />

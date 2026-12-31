@@ -1,6 +1,6 @@
 /** Domain enums — aligned with Code.gs + optimized schema */
 
-export const OPPORTUNITY_TYPES = ["Sell", "Rent Out"] as const;
+export const OPPORTUNITY_TYPES = ["Sell", "Rent Out", "Buy", "Rent Wanted"] as const;
 export const PROPERTY_TYPES = [
   "Apartment",
   "House",
