@@ -13,13 +13,15 @@ function reset(role='Admin'){state=globalThis.voucherState={profile:{id,display_
 await build({absWorkingDir:web,outfile:path.join(out,'test.cjs'),bundle:true,platform:'node',format:'cjs',
  stdin:{resolveDir:web,contents:`export * from './src/app/app/finance/payment-vouchers/actions';export * from './src/lib/payment-vouchers';export * from './src/lib/payment-voucher-shared';export {GET} from './src/app/api/finance/payment-vouchers/[id]/download/route';`},
  plugins:[{name:'synthetic',setup(builder){
- builder.onResolve({filter:/^(node:fs\/promises|next\/(cache|server)|@\/lib\/(auth|audit|supabase\/(server|admin)|invoice\/payment-voucher-pdf))$/},args=>({path:args.path,namespace:'mock'}));
+ builder.onResolve({filter:/^(node:fs\/promises|next\/(cache|server)|@\/lib\/(auth|audit|voucher-documents|drive\/photos|supabase\/(server|admin)|invoice\/payment-voucher-pdf))$/},args=>({path:args.path,namespace:'mock'}));
  builder.onLoad({filter:/.*/,namespace:'mock'},({path:source})=>({contents:
  source==='node:fs/promises'?`export async function readFile(){globalThis.voucherState.reads++;return Buffer.from('89504e470d0a1a0a','hex');}`:
  source==='next/cache'?`export const revalidatePath=path=>globalThis.voucherState.paths.push(path);`:
  source==='next/server'?`export class NextResponse extends Response{static json(value,options){return Response.json(value,options);}}`:
  source.endsWith('/auth')?`export async function requireProfile(){if(!globalThis.voucherState.profile)throw Error('Unauthorized');return globalThis.voucherState.profile;}export const getOptionalProfile=async()=>globalThis.voucherState.profile;`:
  source.endsWith('/audit')?`export const logAudit=async value=>globalThis.voucherState.audits.push(value);`:
+ source.endsWith('/voucher-documents')?`export const documentService=async()=>null;`:
+ source.endsWith('/drive/photos')?`export const getDriveClient=async()=>{throw Error('No uploads in this test');};`:
  source.endsWith('/payment-voucher-pdf')?`export const renderPaymentVoucherPdf=async()=>Buffer.from('%PDF-test');`:
  `export const ${source.endsWith('/admin')?'createAdminClient=()=>':'createClient=async()=>'}({rpc:async(name,args)=>{const state=globalThis.voucherState;state.calls.push({name,args});return {data:state.error?null:name==='finance_get_payment_voucher'?(state.missing?null:{id:'${id}',voucher_no:'PV-2026-000001'}):name==='finance_payment_vouchers'?{rows:[],total:0,page:1}:'${id}',error:state.error?{message:state.error}:null};}});`
  }));
@@ -29,7 +31,7 @@ const input={voucher_date:'2026-12-30',payee_name:'Payee',payment_method:'Cash',
 reset('User');equal((await api.savePaymentVoucher(input,key)).ok,false);equal(state.calls.length,0);equal(state.reads,0);
 reset('Social Media Manager');equal((await api.savePaymentVoucher(input,key)).ok,false);equal(state.calls.length,0);
 reset();state.profile=null;equal((await api.savePaymentVoucher(input,key)).ok,false);equal(state.reads,0);
-reset();equal(await api.savePaymentVoucher({...input,prepared_by_name:'FORGED',prepared_on:'2000-01-01'},key),{ok:true,id});equal(state.calls.map(call=>call.name),['finance_register_voucher_signature','finance_create_payment_voucher']);equal(state.calls[1].args.p_data.amount,'12345.67');equal(state.calls[1].args.p_data.prepared_by_name,undefined);equal(state.calls[1].args.p_data.prepared_on,undefined);equal(state.calls[1].args.p_request_key,key);equal(state.paths,['/app/finance/payment-vouchers']);
+reset();equal(await api.savePaymentVoucher({...input,prepared_by_name:'FORGED',prepared_on:'2000-01-01'},key),{ok:true,id});equal(state.calls.map(call=>call.name),['finance_register_voucher_signature','finance_create_payment_voucher_with_documents']);equal(state.calls[1].args.p_data.amount,'12345.67');equal(state.calls[1].args.p_data.prepared_by_name,undefined);equal(state.calls[1].args.p_data.prepared_on,undefined);equal(state.calls[1].args.p_request_key,key);equal(state.paths,['/app/finance/payment-vouchers']);
 reset();equal((await api.savePaymentVoucher(input,'bad-key')).ok,false);equal(state.calls.length,0);equal(state.reads,0);
 reset();equal((await api.savePaymentVoucher({...input,amount:'0'},key)).ok,false);equal(state.calls.length,0);
 reset();state.error='Unavailable';equal((await api.savePaymentVoucher(input,key)).ok,false);equal(state.paths,[]);

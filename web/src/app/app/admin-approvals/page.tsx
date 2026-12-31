@@ -225,12 +225,14 @@ function MobileReview({ e }: { e: FeedRow }) {
 }
 
 const TABS = [
-  { id: "new_ads", label: "New ads", actions: ["Publish", "New Ad Published"] },
-  { id: "ikman", label: "Ikman.lk Republish", actions: null },
-  { id: "republish", label: "Republish", actions: ["Republish"] },
-  { id: "lost", label: "Lost", actions: ["Lost"] },
-  { id: "data_change", label: "Data Change", actions: null },
   { id: "all", label: "All", actions: null },
+  { id: "new_ads", label: "New Ads", actions: ["Publish", "New Ad Published"] },
+  { id: "republish", label: "Republish", actions: ["Republish"] },
+  { id: "lost", label: "Lost", actions: null },
+  { id: "drop", label: "Drop", actions: null },
+  { id: "data_change", label: "Data Change", actions: null },
+  { id: "closed", label: "Closed", actions: null },
+  { id: "ikman", label: "Ikman Republish", actions: null },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -269,6 +271,7 @@ function ApprovalTabs({ tab, q, pendingOnly, badgeByTab }: { tab: string; q: str
             <Link
               key={t.id}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                 active
                   ? "bg-[var(--brand)] text-white"
@@ -309,6 +312,16 @@ export default async function AdminApprovalsPage({
   const q = one(sp.q).trim();
   const pendingOnly = one(sp.pending) === "1";
   const showPendingToggle = tab === "all" || tab === "data_change";
+  const automaticQueueTab = tab === "drop" || tab === "lost" || tab === "closed" ? tab : null;
+  const automaticQueueLabel = automaticQueueTab ? {drop:"Drop",lost:"Lost",closed:"Closed"}[automaticQueueTab] : "";
+  const emptyState = automaticQueueTab ? (
+    <>
+      {automaticQueueLabel} requests go directly to the Social Media Queue.
+      <Link href={`/app/social-queue?tab=${automaticQueueTab}`} className="mt-2 block font-semibold text-[var(--brand)] hover:underline">
+        Open {automaticQueueLabel} queue
+      </Link>
+    </>
+  ) : "No approvals waiting.";
   const page = pageFromParam(sp.page);
   if (tab === "ikman") return <div>
     <h1 className="font-display text-2xl font-semibold sm:text-3xl">Admin Approvals</h1>
@@ -332,7 +345,7 @@ export default async function AdminApprovalsPage({
       )
       .is("approved_at", null)
       .is("completed_at", null)
-      .not("approved_action", "in", "(Drop,Closed)")
+      .not("approved_action", "in", "(Drop,Lost,Closed)")
       .neq("requested_platforms", "{}");
     if (actions?.length === 1) query = query.eq("approved_action", actions[0]);
     else if (actions && actions.length > 1) query = query.in("approved_action", actions);
@@ -346,7 +359,7 @@ export default async function AdminApprovalsPage({
       .select("id", { count: "exact", head: true })
       .is("approved_at", null)
       .is("completed_at", null)
-      .not("approved_action", "in", "(Drop,Closed)")
+      .not("approved_action", "in", "(Drop,Lost,Closed)")
       .neq("requested_platforms", "{}");
     if (actions?.length === 1) query = query.eq("approved_action", actions[0]);
     else if (actions && actions.length > 1) query = query.in("approved_action", actions);
@@ -382,6 +395,8 @@ export default async function AdminApprovalsPage({
     dataChange?: DataChangeRow[];
     ikman?: IkmanApprovalRow[];
   }> {
+    // Removal requests bypass approval and are handled in their social queue tabs.
+    if (automaticQueueTab) return { error: null, total: 0 };
     if (tab === "all") {
       const [s, d, i] = await Promise.all([pendingSocial().range(0, to), dataChanges().range(0, to), pendingIkman().range(0, to)]);
       return {
@@ -641,7 +656,7 @@ export default async function AdminApprovalsPage({
         })}
         {!visible.length ? (
           <li className="rounded-2xl border border-[var(--line)] bg-[var(--card)] px-4 py-10 text-center text-sm text-[var(--muted)]">
-            No approvals waiting.
+            {emptyState}
           </li>
         ) : null}
       </ul>
@@ -734,7 +749,7 @@ export default async function AdminApprovalsPage({
             {!visible.length ? (
               <tr>
                 <td colSpan={6} className="px-5 py-12 text-center text-sm text-[var(--muted)]">
-                  No approvals waiting.
+                  {emptyState}
                 </td>
               </tr>
             ) : null}

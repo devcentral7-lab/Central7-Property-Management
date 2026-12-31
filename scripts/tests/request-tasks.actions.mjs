@@ -40,16 +40,16 @@ globalThis.taskDatabase={from(table){let operation='read',payload,filters=[];con
   },single(){return query.execute();},maybeSingle(){return query.execute();},then(resolve,reject){return query.execute().then(resolve,reject);},};return query;},
   async rpc(name,args){state.rpcs.push({name,args});return {error:null};}};
 function form(action,comment='Fix details'){const data=new FormData();data.set('ref_no','C7-100');data.set('action',action);data.set('comment',comment);data.append('platforms','Facebook');return data;}
-for(const action of ['Republish','Data Change','Drop','Closed']){
+for(const action of ['Republish','Data Change','Drop','Lost','Closed']){
   reset();const result=await api.updatePropertyStatus(form(action));assert.equal(result.ok,true);
   const queue=state.writes.find(write=>write.table==='social_media_queue');
   const completed=state.writes.find(write=>write.table==='change_request_tasks');
   if(action==='Republish')assert.equal(queue.payload.source_request_id,'event-1');
   if(action==='Data Change'){assert.equal(queue,undefined);assert.equal(completed,undefined,'Unresolved data changes remain pending');}
-  if(action==='Drop'||action==='Closed'){assert.equal(queue,undefined);assert.equal(completed.payload.status,'completed');assert.deepEqual(completed.filters,[['request_event_id','event-1']]);}
+  if(['Drop','Lost','Closed'].includes(action)){assert.equal(queue,undefined);assert.equal(completed.payload.status,'completed');assert.deepEqual(completed.filters,[['request_event_id','event-1']]);}
   assert.ok(state.paths.includes('/app/my-requests'));checks++;
 }
-for(const action of ['Drop','Closed']){
+for(const action of ['Drop','Lost','Closed']){
  reset({existing:{requested_platforms:['Facebook']}});
  assert.equal((await api.updatePropertyStatus(form(action))).ok,true);
  const queue=state.writes.find(write=>write.table==='social_media_queue').payload;

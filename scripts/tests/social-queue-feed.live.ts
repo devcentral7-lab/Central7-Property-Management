@@ -29,6 +29,12 @@ try {
     const ikman=(await db.query("select social_queue_page('ikman') data")).rows[0].data;
     const history=(await db.query("select social_queue_page('history') data")).rows[0].data;
     assert.equal(all.total,expected.social_pending+expected.ikman_pending);assert.equal(ikman.total,expected.ikman_pending);
+    assert.equal(all.pending_counts.all,all.total);assert.equal(all.pending_counts.ikman,expected.ikman_pending);
+    assert.deepEqual(history.pending_counts,all.pending_counts);assert.deepEqual(ikman.pending_counts,all.pending_counts);
+    for(const category of ['new','republish','data-change','drop','lost','closed']){
+      const count=(await db.query("select count(*)::int total from social_media_queue where approved_at is not null and completed_at is null and case approved_action when 'Publish' then 'new' when 'New Ad Published' then 'new' when 'Republish' then 'republish' when 'Data Change' then 'data-change' when 'Drop' then 'drop' when 'Lost' then 'lost' when 'Closed' then 'closed' else 'other' end=$1",[category])).rows[0].total;
+      assert.equal(all.pending_counts[category],count);
+    }
     assert.equal(history.total,expected.history);assert.equal(history.report.total,expected.history);assert.equal(history.report.social,expected.social_history);assert.equal(history.report.ikman,expected.ikman_history);
     assert.ok(all.rows.every((row:{completed_at:string|null})=>!row.completed_at));assert.ok(history.rows.every((row:{completed_at:string|null})=>Boolean(row.completed_at)));
     for(const data of [all,ikman,history]){assert.ok(data.rows.length<=25);for(const row of data.rows){assert.ok(!('owner_id' in row));assert.ok(!('contact_phone' in row.property));}}

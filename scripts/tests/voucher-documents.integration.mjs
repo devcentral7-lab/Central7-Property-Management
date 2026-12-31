@@ -1,0 +1,56 @@
+/** Isolated PostgreSQL: actual voucher and document migrations, synthetic records. */
+import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {randomUUID} from 'node:crypto';import {pathToFileURL} from 'node:url';
+const {PGlite}=await import(pathToFileURL(process.argv[2]).href),db=new PGlite();let checks=0;
+const admin=randomUUID(),other=randomUUID(),user=randomUUID(),disabled=randomUUID();
+const rows=async(sql,args=[])=>(await db.query(sql,args)).rows;
+const eq=(a,b)=>{assert.deepEqual(a,b);checks++;},reject=async(run,pattern)=>{await assert.rejects(run,pattern);checks++;};
+const role=async(actor,role='authenticated')=>{await db.exec('reset role;set role '+role);await rows("select set_config('test.user',$1,false)",[actor??'']);};
+const service=async(op,actor,data)=>{await role(null,'service_role');return (await rows('select finance_voucher_document_service($1,$2,$3) data',[op,actor,data]))[0].data;};
+const reserve=(actor,key,patch={})=>service('reserve',actor,{id:randomUUID(),request_key:key,name:'bill.pdf',mime_type:'application/pdf',byte_size:40,category:'Invoice / bill',drive_file_id:randomUUID(),...patch});
+const input={voucher_date:'2026-12-31',payee_name:'Synthetic payee',amount:'100.50',payment_method:'Cash',supporting_documents:[],other_documents:''};
+let signature;const create=async(key,data=input)=>(await rows('select finance_create_payment_voucher_with_documents($1,$2,$3) id',[data,key,signature]))[0].id;
+try{
+ await db.exec(`create role authenticated;create role anon;create role service_role;create schema auth;create schema finance;
+ create table profiles(id uuid primary key,display_name text,role text,active boolean);
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.user',true),'')::uuid$$;
+ create function is_admin() returns boolean language sql stable security definer as $$select exists(select 1 from profiles where id=auth.uid() and active and role='Admin')$$;
+ create function current_display_name() returns text language sql stable security definer as $$select display_name from profiles where id=auth.uid() and active$$;
+ grant usage on schema public,auth,finance to authenticated,anon,service_role;`);
+ for(const migration of ['0022_audit_log.sql','0097_payment_vouchers.sql','0101_voucher_supporting_documents.sql','0102_voucher_document_retry_snapshot.sql'])await db.exec(await fs.readFile(new URL('../../supabase/migrations/'+migration,import.meta.url),'utf8'));
+ await rows("insert into profiles values($1,'Admin One','Admin',true),($2,'Admin Two','Admin',true),($3,'User','User',true),($4,'Disabled','Admin',false)",[admin,other,user,disabled]);
+ await role(null,'service_role');signature=(await rows('select finance_register_voucher_signature($1) id',['data:image/png;base64,'+(await fs.readFile(new URL('../../web/public/signature.png',import.meta.url))).toString('base64')]))[0].id;
+ const key=randomUUID(),pending=await reserve(admin,key);
+ eq(pending.uploaded_by,admin);eq(pending.uploaded_by_name,'Admin One');eq(pending.status,'pending');
+ await reject(()=>reserve(user,randomUUID()),/Only active admins/);await reject(()=>reserve(disabled,randomUUID()),/Only active admins/);
+ await reject(()=>service('get',other,{id:pending.id}),/not found/);
+ await role(admin);await reject(()=>create(key),/finish uploading/);eq((await rows('select finance_payment_vouchers() data'))[0].data.total,0);
+ await service('folder',admin,{id:pending.id,folder_id:'finance_folder_12345'});
+ await service('session',admin,{id:pending.id,session_url:'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=SECRET'});
+ await service('lease',admin,{id:pending.id});await reject(()=>service('lease',admin,{id:pending.id}),/busy/);
+ await service('progress',admin,{id:pending.id,offset:20});await service('progress',admin,{id:pending.id,offset:0});eq((await service('get',admin,{id:pending.id})).uploaded_bytes,20);
+ let complete=await service('complete',admin,{id:pending.id});eq(complete.status,'uploaded');eq(complete.uploaded_bytes,40);eq(complete.session_url,null);
+ await role(admin);const voucher=await create(key);eq(await create(key),voucher);
+ const saved=(await rows('select finance_get_payment_voucher($1) data',[voucher]))[0].data;eq(saved.supporting_documents,['Invoice / bill']);
+ await reject(()=>create(key,{...input,amount:'101'}),/already created/);
+ const attached=await service('list',other,{voucher_id:voucher});eq(attached.length,1);eq(attached[0].uploaded_by_name,'Admin One');eq(attached[0].session_url,undefined);eq(attached[0].drive_file_id,undefined);eq(attached[0].uploaded_by,undefined);
+ await reject(()=>reserve(admin,key),/closed/);
+ const removed=await service('remove',other,{id:pending.id,reason:'Superseded by corrected scan'});eq(removed.voucher_id,voucher);eq(removed.status,'removed');eq(removed.removed_by_name,'Admin Two');
+ eq((await service('get',admin,{id:pending.id})).drive_file_id,pending.drive_file_id);
+ await role(admin);eq(await create(key),voucher);
+ await reject(()=>service('complete',admin,{id:pending.id}),/closed/);
+ const appendKey=randomUUID(),append=await reserve(other,appendKey,{voucher_id:voucher,category:'Receipt'});
+ await service('folder',other,{id:append.id,folder_id:'finance_folder_12345'});await service('complete',other,{id:append.id});
+ eq((await service('list',admin,{voucher_id:voucher})).length,2);
+ await role(admin);eq((await rows('select finance_get_payment_voucher($1) data',[voucher]))[0].data.supporting_documents,['Invoice / bill']);
+ const limits=randomUUID();for(let i=0;i<10;i++)await reserve(admin,limits);
+ await reject(()=>reserve(admin,limits),/up to 10/);
+ const bad=await reserve(admin,randomUUID());await service('remove',admin,{id:bad.id,reason:'Cancelled'});await reject(()=>service('session',admin,{id:bad.id,session_url:'secret'}),/closed/);
+ await reject(()=>reserve(admin,randomUUID(),{mime_type:'text/html'}),/check constraint/);
+ await reject(()=>reserve(admin,randomUUID(),{byte_size:10485761}),/check constraint/);
+ await reject(()=>service('remove',admin,{id:append.id,reason:''}),/removal reason/);
+ for(const who of [admin,other,user,disabled]){await role(who);await reject(()=>rows("select finance_voucher_document_service('get',$1,$2)",[who,{id:pending.id}]),/permission denied/);await reject(()=>rows('select * from finance.voucher_documents'),/permission denied/);}
+ await role(user);await reject(()=>create(randomUUID()),/Only Admin/);
+ await role(null,'anon');await reject(()=>rows('select finance_drive_root()'),/permission denied/);await reject(()=>create(randomUUID()),/permission denied/);
+ await role(null,'postgres');eq(Number((await rows("select count(*) n from audit_log where action='voucher_document_uploaded'"))[0].n),2);eq(Number((await rows("select count(*) n from finance.payment_vouchers"))[0].n),1);
+ console.log(`Voucher documents migration passed ${checks} checks: pending-upload guard, atomic attachment, idempotent save, private metadata, admin ownership, limits, immutable voucher and retained removal history.`);
+}finally{await db.close();}

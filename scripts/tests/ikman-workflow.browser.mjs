@@ -37,7 +37,7 @@ await build({ absWorkingDir:path.join(root,'web'), outfile:path.join(out,'app.js
   stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import MyPage from '@/app/app/my-requests/page';import AdminPage from '@/app/app/admin-approvals/page';import ReadyPage from '@/app/app/ikman-republish/page';
     window.refreshes=0;window.calls=[];window.queriedStatuses=[];window.archiveQueries=[];const params=new URLSearchParams(location.search);const mode=params.get('mode');
     async function resolve(el){if(!el||typeof el!=='object')return el;if(Array.isArray(el))return Promise.all(el.map(resolve));if(typeof el.type==='function'&&el.type.constructor.name==='AsyncFunction')return resolve(await el.type(el.props));if(el.props?.children)return React.cloneElement(el,{},await resolve(el.props.children));return el;}
-    const Page=mode==='admin'||mode==='adminall'?AdminPage:['ready','suppressed','spreadsheet'].includes(mode)?ReadyPage:MyPage;const sp={...Object.fromEntries(params),tab:mode==='spreadsheet'||params.has('history')||params.has('state')?'history':mode==='adminall'?'all':mode==='ready'?'ready':mode==='suppressed'?'suppressed':'ikman',...(mode==='spreadsheet'?{source:'spreadsheet'}:{})};
+    const Page=mode==='admin'||mode==='adminall'?AdminPage:['ready','suppressed','spreadsheet'].includes(mode)?ReadyPage:MyPage;const sp={...Object.fromEntries(params),tab:mode==='spreadsheet'||params.has('history')||params.has('state')?'history':mode==='adminall'?(params.get('tab')||'all'):mode==='ready'?'ready':mode==='suppressed'?'suppressed':'ikman',...(mode==='spreadsheet'?{source:'spreadsheet'}:{})};
     Page({searchParams:Promise.resolve(sp)}).then(resolve).then(el=>createRoot(document.getElementById('root')).render(el)).catch(error=>{document.body.innerText=error.stack;});`,resolveDir:path.join(root,'web'),loader:'tsx'},
   plugins:[{name:'synthetic-services',setup(builder){
     builder.onResolve({filter:/^\.\/spreadsheet-actions$/},()=>({path:'spreadsheet',namespace:'mock'}));
@@ -71,10 +71,21 @@ try {
   await page.getByLabel('Status',{exact:true}).selectOption('republished');await page.waitForFunction(()=>window.testNavigation?.includes('tab=history')&&window.testNavigation?.includes('status=republished'));
   await page.goto(base+'?empty=1');await page.getByText('No outstanding requests.',{exact:true}).waitFor();
   for (const approve of [true,false]) {
-    await page.goto(base+'?mode=admin');await page.getByRole('heading',{name:'Admin Approvals',exact:true}).waitFor();await page.getByRole('navigation',{name:'Approval categories'}).getByRole('link',{name:'Ikman.lk Republish',exact:true}).waitFor();
+    await page.goto(base+'?mode=admin');await page.getByRole('heading',{name:'Admin Approvals',exact:true}).waitFor();await page.getByRole('navigation',{name:'Approval categories'}).getByRole('link',{name:'Ikman Republish',exact:true}).waitFor();
     await page.getByLabel('Admin review note',{exact:true}).fill('Review note');await page.getByRole('button',{name:approve?'Approve':'Decline',exact:true}).click();await page.waitForFunction(()=>window.refreshes===1);assert.deepEqual(await page.evaluate(()=>window.calls),[{name:'review',args:['request-1',approve,'Review note']}]);
   }
   await page.goto(base+'?mode=adminall');await page.getByRole('table').getByText('Deciding Staff',{exact:true}).waitFor();await page.getByRole('table').getByText('Ikman.lk',{exact:true}).waitFor();await page.getByRole('button',{name:'Approve',exact:true}).click();await page.waitForFunction(()=>window.refreshes===1);assert.equal(await page.evaluate(()=>window.calls[0].name),'review');
+  const approvalNav=page.getByRole('navigation',{name:'Approval categories'});
+  assert.deepEqual(await approvalNav.getByRole('link').evaluateAll(links=>links.map(link=>link.childNodes[0].textContent)),['All','New Ads','Republish','Lost','Drop','Data Change','Closed','Ikman Republish']);
+  for(const tab of ['lost','drop','closed']){
+    await page.goto(base+'?mode=adminall&tab='+tab+'&q=C7-100&pending=1');
+    const label={lost:'Lost',drop:'Drop',closed:'Closed'}[tab];
+    await page.getByRole('table').getByRole('link',{name:'Open '+label+' queue',exact:true}).waitFor();
+    assert.equal(await page.getByRole('table').getByRole('link',{name:'Open '+label+' queue',exact:true}).getAttribute('href'),'/app/social-queue?tab='+tab);
+    assert.equal(await approvalNav.getByRole('link',{name:label,exact:true}).getAttribute('aria-current'),'page');
+    assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);
+    const target=new URL(await approvalNav.getByRole('link',{name:'New Ads',exact:true}).getAttribute('href'),base);assert.equal(target.searchParams.get('q'),'C7-100');assert.equal(target.searchParams.get('pending'),'1');
+  }
   await page.goto(base+'?mode=ready');await page.getByText(/Redirect \/app\/social-queue\?tab=ikman/).waitFor();assert.deepEqual(await page.evaluate(()=>window.queriedStatuses),[]);
   await page.goto(base+'?mode=suppressed');await page.getByText(/Redirect \/app\/ikman-republish\?tab=history/).waitFor();assert.deepEqual(await page.evaluate(()=>window.queriedStatuses),[]);
   await page.goto(base+'?mode=spreadsheet');const archive=page.getByRole('region',{name:'Spreadsheet History',exact:true});await archive.waitFor();await archive.getByText('Original spreadsheet rows, including repeats. Original event dates were not provided.',{exact:true}).waitFor();assert.equal(await archive.getByRole('listitem').count(),4);assert.equal(await archive.getByRole('link',{name:'C7-100',exact:true}).count(),2);assert.equal(await archive.getByRole('link',{name:'C7-404',exact:true}).count(),0);await archive.getByText('No decision recorded',{exact:true}).last().waitFor();await archive.getByText(/Row 2/).waitFor();await archive.getByText(/Row 3/).waitFor();assert.equal(await archive.getByRole('button').count(),0);assert.deepEqual(await page.evaluate(()=>window.queriedStatuses),[]);assert.match(await archive.getByRole('link',{name:'Next →',exact:true}).getAttribute('href'),/tab=history.*source=spreadsheet.*page=2/);

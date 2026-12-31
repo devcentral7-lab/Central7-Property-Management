@@ -30,12 +30,17 @@ try {
  await rows("insert into properties values($1,'C7-PROP','Apartment','Sell','Colombo','Active','PRIVATE PHONE')", [property]);
  const prior = await social('Publish',true,'C7-EXISTING'), priorIkman = await ikman('republished');
  await db.exec(await fs.readFile(new URL('../../supabase/migrations/0098_social_queue_categories_and_history.sql', import.meta.url),'utf8'));
+ await db.exec(await fs.readFile(new URL('../../supabase/migrations/0104_social_queue_pending_tab_counts.sql', import.meta.url),'utf8'));
  await actor(manager);let data=await feed('history');equal(data.total,2);equal(data.report.total,2);equal(data.report.social,1);equal(data.report.ikman,1);equal(data.rows.find(r=>r.source==='social').completed_by,'Real Publisher');equal(data.rows.find(r=>r.source==='ikman').approved_by,'Ikman Approver');equal(JSON.stringify(data).includes('PRIVATE'),false);
  for(const field of ['owner_id','contact_phone','property_id','source_request_id'])equal(field in data.rows[0],false);
  await actor(null,'postgres');const ids=[];for(const action of ['Publish','New Ad Published','Republish','Data Change','Drop','Lost','Closed','Hold','Do Not Publish'])ids.push(await social(action));const pendingIkman=await ikman('approved_by_admin');
  await ikman('pending_owner');await ikman('approved_by_owner');await ikman('declined_by_owner');
  await rows("insert into social_media_queue(ref_no,approved_action) values('C7-UNAPPROVED','Publish')");
  await actor(manager);equal((await feed()).total,10);equal((await feed('new')).total,2);for(const tab of ['republish','data-change','drop','lost','closed','ikman'])equal((await feed(tab)).total,1);equal((await feed('history')).total,2);equal((await feed('unknown')).total,10);equal((await feed()).rows.every(r=>!r.completed_at),true);
+ const pendingCounts={all:10,new:2,republish:1,'data-change':1,drop:1,lost:1,closed:1,ikman:1};
+ equal((await feed()).pending_counts,pendingCounts);
+ equal((await feed('new','NO MATCH',100)).pending_counts,pendingCounts);
+ equal((await feed('history','NO MATCH',1,'2000-01-01','2000-01-02','ikman')).pending_counts,pendingCounts);
  for(const id of [admin,allowed]){await actor(id);equal((await feed()).total,10);}
  for(const id of [user,inactive]){await actor(id);await rejects(()=>feed(),/Not authorized/);}
  await actor(null,'anon');await rejects(()=>feed(),/permission denied/);await actor(manager);await rejects(()=>rows('select * from social_queue_completed_tasks'),/permission denied/);await rejects(()=>rows('select social_queue_property_summary($1,$2)',[property,'C7-PROP']),/permission denied/);
@@ -43,6 +48,7 @@ try {
  await actor(null,'postgres');await rows("update social_media_queue set completed_at='2026-12-30T06:00:00Z',completed_by='Actual Manager',platform_dates='{\"Facebook\":{\"by\":\"Actual Manager\"}}' where id=any($1)",[ids]);
  await rows("update ikman_republish_items set status='republished',admin_completed_at='2026-12-30T07:00:00Z',admin_completed_by_name='Actual Ikman Manager' where id=$1",[pendingIkman]);
  await actor(manager);for(const tab of ['all','new','republish','data-change','drop','lost','closed','ikman'])equal((await feed(tab)).total,0);
+ equal((await feed('history')).pending_counts,{all:0,new:0,republish:0,'data-change':0,drop:0,lost:0,closed:0,ikman:0});
  data=await feed('history');equal(data.total,12);equal(data.report.by_member.find(row=>row.name==='Actual Manager').count,9);equal(data.rows.every(r=>Boolean(r.completed_at)),true);equal(data.rows.find(r=>r.source_id===pendingIkman).completed_by,'Actual Ikman Manager');
  equal((await feed('history','',1,'2026-12-30','2026-12-30')).total,12,'Sri Lanka dates include 29 Dec 20:00 UTC');equal((await feed('history','',1,'2026-12-29','2026-12-29')).total,0);equal((await feed('history','',1,null,null,'ikman')).total,2);equal((await feed('history','actual manager')).total,9);equal((await feed('history','%')).total,0);await rejects(()=>feed('history','',1,'2026-12-31','2026-12-30'),/Date from/);
  // A later request on the same queue row cannot replace its completed snapshot.
@@ -55,5 +61,7 @@ try {
  await actor(null,'postgres');await rows("update social_media_queue set completed_at='2026-12-31T06:00:00Z',completed_by='Second Operator' where id=$1",[ids[0]]);await rows("update social_media_queue set comment='Later correction' where id=$1",[ids[0]]);await actor(manager);equal((await feed('history')).total,12);
  await actor(null,'postgres');for(let i=0;i<30;i++)await social('Publish',true,'C7-PAGE-'+i);await actor(manager);const first=await feed('history','C7-PAGE'),second=await feed('history','C7-PAGE',2),last=await feed('history','C7-PAGE',999);equal(first.rows.length,25);equal(second.rows.length,5);equal(last.page,2);equal(first.report.total,30);equal(first.report.by_type[0].count,30);equal(first.rows.some(a=>second.rows.some(b=>a.id===b.id)),false);
  await actor(null,'postgres');await rows('delete from social_media_queue where id=$1',[ids[1]]);await actor(manager);equal((await feed('history')).total,42);
+ await actor(null,'postgres');for(let i=0;i<30;i++)await social('Publish',false,'C7-COUNT-'+i);await actor(manager);
+ const counted=await feed('new','C7-COUNT',2);equal(counted.rows.length,5);equal(counted.pending_counts.new,30);equal(counted.pending_counts.all,31);equal((await feed('history')).pending_counts,counted.pending_counts);
  console.log(`Social queue feed passed ${checks} checks: nine tabs, pending-only work, durable completed history, truthful actors, reports/date filters, row reuse/reopen, safe projection, role restrictions and merged pagination.`);
 } finally { await db.close(); }
