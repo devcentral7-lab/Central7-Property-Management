@@ -15,6 +15,7 @@ import {
   type PerformancePeriod,
 } from "@/lib/finance-shared";
 import type { CountRow, UserDashboardData } from "@/lib/user-dashboard";
+import { opportunityLabel } from "@/lib/opportunity";
 
 export type PerformanceView = {
   data: MyPerformance | null;
@@ -345,7 +346,7 @@ export function UserDashboard({
                     <div className="min-w-0">
                       <PropertyLink refNo={r.ref_no}>{r.ref_no}</PropertyLink>
                       <p className="truncate text-sm">
-                        {r.property_type} · {r.opportunity_type === "Rent Out" ? "For rent" : "For sale"} · {r.city || "—"}
+                        {r.property_type} · {opportunityLabel(r.opportunity_type)} · {r.city || "—"}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">

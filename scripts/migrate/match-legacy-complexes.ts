@@ -4,6 +4,7 @@ import pg from 'pg';
 import { randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { loadEnvFile } from './load-env.js';
+import { blockLegacyWrite } from './cutover-safety.js';
 import { dataPath, writeJsonFile } from './utils.js';
 import { complexKey, planComplexParity } from './complex-parity-plan.js';
 import { COMPLEX_ALIASES, tidyName } from './complexes.js';
@@ -21,6 +22,7 @@ function env(name: string): string {
 }
 
 async function main() {
+  blockLegacyWrite('match-legacy-complexes', process.argv.slice(2));
   if (env('LEGACY_SUPABASE_URL') === env('SUPABASE_URL')) throw new Error('Source and target must differ');
   const legacy = createClient(env('LEGACY_SUPABASE_URL'), env('LEGACY_SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
   const source: Row[] = [];

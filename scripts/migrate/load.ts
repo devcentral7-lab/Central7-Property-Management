@@ -5,6 +5,7 @@
  * Does NOT create auth users — run invites separately after profiles strategy.
  */
 import { createClient } from '@supabase/supabase-js';
+import { blockLegacyWrite } from './cutover-safety.js';
 import fs from 'node:fs';
 import { loadEnvFile } from './load-env.js';
 import { dataPath, readJsonFile, s } from './utils.js';
@@ -29,6 +30,7 @@ function chunk<T>(arr: T[], size: number): T[][] {
 }
 
 async function main(): Promise<void> {
+  blockLegacyWrite('load (initial full overwrite loader)', process.argv.slice(2), true);
   const url = requireEnv('SUPABASE_URL');
   const key = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
   const supabase = createClient(url, key, { auth: { persistSession: false } });

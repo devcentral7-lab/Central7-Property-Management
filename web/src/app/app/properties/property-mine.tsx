@@ -17,6 +17,7 @@ import { LiveFilterForm } from "@/components/live-filter-form";
 import { StatusBadge } from "@/components/status-badge";
 import { PropertyLink, PropertyRow } from "@/app/app/properties/property-modal";
 import { ExportExcelButton } from "@/app/app/properties/export-excel-button";
+import { creatorFilter } from "@/lib/property-ownership";
 
 function formatMoney(n: number | null, currency: string) {
   if (n === null || n === undefined) return "—";
@@ -57,13 +58,15 @@ export async function PropertyMinePanel({
   const filtered = hasMineFilters(filters);
 
   const supabase = await createClient();
+  const { data: owner, error: ownerError } = await supabase.from("profiles").select("id").eq("display_name", target).maybeSingle();
+  if (ownerError) throw new Error("Could not load the listing owner");
   const [options, { data, count, error }] = await Promise.all([
     loadFormOptions(),
     applyMineFilters(
       supabase
         .from("property_list_cards")
         .select("*", { count: "exact" })
-        .eq("created_by_name", target),
+        .or(creatorFilter(owner?.id ?? null, target)),
       filters,
     )
       .order("created_at", { ascending: false })

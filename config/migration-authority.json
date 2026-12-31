@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "decision_source": "User confirmed: legacy properties, conflicting identities, apartment complexes and finance are authoritative; keep current staff accounts. User also confirmed Jeyendran and Jeyandran are the same person.",
+  "properties": "legacy",
+  "property_collisions": "legacy",
+  "apartment_complexes": "legacy-only",
+  "finance": "legacy",
+  "staff": "target",
+  "staff_aliases": { "Jeyendran": "Jeyandran" },
+  "database_writes_authorized": false
+}

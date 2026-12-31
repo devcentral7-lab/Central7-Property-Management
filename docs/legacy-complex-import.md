@@ -1,5 +1,11 @@
 # Import apartment complexes from the legacy system
 
+**Cutover preparation:** `--apply` and `--unlink-extras` are currently blocked
+before a database connection opens. The apply examples below describe the older
+importer, not an available cutover command. Use `npm run migrate:compare -- --fresh`
+and follow [migration-cutover.md](migration-cutover.md). No directory removal or
+property unlinking is authorized by generating a comparison.
+
 This command reads only the legacy `Apartment Complexes` directory. It adds missing
 complexes and fills empty details in the new `apartment_complexes` table. It does
 not modify property listings, their links, users, CRM records or publishing queues.
@@ -13,7 +19,8 @@ npm run migrate:complexes -- --apply
 ```
 
 The default is a read-only preview. Review its `plan.json` before applying. Each
-run saves the source rows, a complete target backup and the plan under
+run saves the source rows, a full complex-table snapshot (not a full database
+backup) and the plan under
 `data/clean/complex-imports/<timestamp-and-run-id>/`. These business-data files
 are ignored by Git. A successful apply also saves `after.json` and `result.json`.
 Keep the successful run's folder as the migration record.

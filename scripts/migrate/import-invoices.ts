@@ -1,23 +1,18 @@
 /**
  * Import "INVOICE Tracker.xlsx" (one sheet per year) into the finance schema.
- * Re-runnable: invoices are matched on invoice number and their payments and
- * agent splits are replaced, so edits made in the app to imported invoices
- * are overwritten.
+ * Historical workbook parser. Database writes are disabled during cutover preparation.
  *
  * Usage:
  *   npx tsx scripts/migrate/import-invoices.ts --dry
- *   npx tsx scripts/migrate/import-invoices.ts
- *   npx tsx scripts/migrate/import-invoices.ts --force   (even after app edits)
+ *   npm run migrate:compare -- --snapshot=<verified snapshot> (includes finance comparison)
  */
 import { createRequire } from 'node:module';
 import pg from 'pg';
 import { loadEnvFile } from './load-env.js';
+import { blockLegacyWrite, entryPoint, safeError } from './cutover-safety.js';
 
 const require = createRequire(import.meta.url);
 const XLSX = require('xlsx') as typeof import('xlsx');
-
-loadEnvFile();
-loadEnvFile('.env.local');
 
 const FILE = 'INVOICE Tracker.xlsx';
 const DRY = process.argv.includes('--dry');
@@ -120,7 +115,7 @@ function splitAgentNames(raw: string): string[] {
 
 type Target = { year: number; agent: string; target: number };
 
-function parseSheet(name: string, ws: import('xlsx').WorkSheet) {
+export function parseSheet(name: string, ws: import('xlsx').WorkSheet) {
   const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: null, raw: true });
   const header = (rows[0] ?? []).map((h) => text(h));
   const col = (re: RegExp) => header.findIndex((h) => h !== null && re.test(h));
@@ -216,6 +211,8 @@ function parseSheet(name: string, ws: import('xlsx').WorkSheet) {
 }
 
 async function main() {
+  blockLegacyWrite('import-invoices', process.argv.slice(2), !DRY);
+  loadEnvFile(); loadEnvFile('.env.local');
   const wb = XLSX.readFile(FILE, { raw: true });
   const invoices: Invoice[] = [];
   const targets: Target[] = [];
@@ -368,7 +365,4 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (entryPoint(import.meta.url)) main().catch(e => { console.error(safeError(e)); process.exitCode = 1; });

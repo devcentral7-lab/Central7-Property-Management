@@ -30,6 +30,9 @@ function requireDatabaseUrl(): string {
 async function main(): Promise<void> {
   const databaseUrl = requireDatabaseUrl();
   const arg = process.argv[2];
+  if (!arg || arg === 'apply_all.sql' || !/^\d{4}_[a-z0-9_]+\.sql$/.test(arg)) {
+    throw new Error('Bulk schema/reset execution is disabled. Supply one explicitly reviewed numbered SQL migration filename. No database connection was opened.');
+  }
   const files = arg
     ? [path.join(process.cwd(), 'supabase', 'migrations', arg)]
     : [path.join(process.cwd(), 'supabase', 'migrations', 'apply_all.sql')];

@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { loadEnvFile } from './load-env.js';
+import { blockLegacyWrite } from './cutover-safety.js';
 import { dataPath, writeJsonFile } from './utils.js';
 import { planComplexImport, type Row } from './complex-import-plan.js';
 
@@ -18,6 +19,7 @@ function env(name: string): string {
 }
 
 async function main() {
+  blockLegacyWrite('import-legacy-complexes', process.argv.slice(2));
   if (env('LEGACY_SUPABASE_URL') === env('SUPABASE_URL')) throw new Error('Legacy and target projects must differ');
   const legacy = createClient(env('LEGACY_SUPABASE_URL'), env('LEGACY_SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
   const source: Row[] = [];

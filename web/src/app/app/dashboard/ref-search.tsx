@@ -5,6 +5,7 @@ import { usePropertyModal } from "@/app/app/properties/property-modal";
 import { searchRefNumbers, type RefMatch } from "@/app/app/properties/search-actions";
 import { Icon } from "@/app/app/user-management/ui";
 import { StatusBadge } from "@/components/status-badge";
+import { opportunityLabel } from "@/lib/opportunity";
 
 export function RefSearch() {
   const { openView } = usePropertyModal();
@@ -115,7 +116,7 @@ export function RefSearch() {
                       <span className="block truncate text-xs text-[var(--muted)]">
                         {[
                           r.property_type,
-                          r.opportunity_type === "Rent Out" ? "For rent" : r.opportunity_type ? "For sale" : null,
+                          opportunityLabel(r.opportunity_type),
                           r.city,
                         ]
                           .filter(Boolean)

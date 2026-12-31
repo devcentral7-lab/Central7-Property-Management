@@ -5,6 +5,7 @@
  * Usage: npx tsx scripts/migrate/update-view-from-excel.ts
  */
 import fs from 'node:fs';
+import { blockLegacyWrite } from './cutover-safety.js';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createClient } from '@supabase/supabase-js';
@@ -43,6 +44,7 @@ function normalizeRef(raw: unknown): string | null {
 }
 
 async function main(): Promise<void> {
+  blockLegacyWrite('update-view-from-excel (old workbook writer)', process.argv.slice(2), true);
   const filePath = findWorkbook();
   console.log(`Reading: ${filePath}`);
 
