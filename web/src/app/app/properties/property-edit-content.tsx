@@ -4,6 +4,9 @@ import { requireProfile } from "@/lib/auth";
 import { loadFormOptions } from "@/lib/form-options";
 import { createClient } from "@/lib/supabase/server";
 import { loadComplexOptions } from "@/lib/complexes-server";
+import { canAssignProperty } from "@/lib/property-assignment";
+import { loadAssignmentUsers } from "@/lib/property-assignment-server";
+import { PropertyAssignmentEditor } from "./property-assignment-editor";
 
 function s(v: unknown): string {
   if (v == null) return "";
@@ -23,7 +26,10 @@ export async function PropertyEditContent({ refNoRaw }: { refNoRaw: string }) {
 
   if (error || !property) notFound();
 
-  if (profile.role !== "Admin") notFound();
+  if (!canAssignProperty(profile, property)) notFound();
+  const users = await loadAssignmentUsers();
+  const assignment = { userId: property.assigned_user_id ?? null, version: property.assignment_version ?? 0, users };
+  if (profile.role !== "Admin") return <div><h1 className="mb-4 font-display text-2xl font-semibold">Assign {property.ref_no}</h1><PropertyAssignmentEditor refNo={property.ref_no} assignment={assignment} /></div>;
 
   const [complexes, options, { data: lastPlatformEvent }, { data: queueRow }] =
     await Promise.all([
@@ -61,6 +67,7 @@ export async function PropertyEditContent({ refNoRaw }: { refNoRaw: string }) {
         Edit {property.ref_no}
       </h1>
       <div className="mt-4">
+        <PropertyAssignmentEditor refNo={property.ref_no} assignment={assignment} />
         <PropertyForm
           mode="edit"
           refNo={property.ref_no}

@@ -28,6 +28,7 @@ import {
 } from "@/app/app/properties/modal-actions";
 import { PropertyPhotosPanel } from "@/app/app/properties/property-photos-panel";
 import { PropertyDocumentsPanel } from "@/app/app/properties/property-documents-panel";
+import { PropertyAssignmentEditor } from "./property-assignment-editor";
 
 type Mode = "view" | "edit";
 
@@ -153,13 +154,13 @@ function ViewBody({
           {!data.restrictedView ? <ActivityButton key={data.refNo} refNo={data.refNo} /> : null}
           {!data.restrictedView ? <ExportPdfButton refNo={data.refNo} /> : null}
           {!data.restrictedView ? <SharePdfButton refNo={data.refNo} text={shareText(data)} /> : null}
-          {data.canEdit ? (
+          {data.canEdit || data.canAssign ? (
             <button
               type="button"
               onClick={onEdit}
               className="rounded-full border border-[var(--line)] px-4 py-2 text-sm font-semibold hover:bg-[var(--bg-accent)]"
             >
-              Edit Listing
+              {data.canEdit ? "Edit Listing" : "Assign a User"}
             </button>
           ) : null}
         </>
@@ -210,7 +211,7 @@ export function PropertyModalProvider({ children }: { children: ReactNode }) {
           loading: false,
           error: null,
           data: result.data,
-          mode: mode === "edit" && result.data.canEdit ? "edit" : "view",
+          mode: mode === "edit" && (result.data.canEdit || result.data.canAssign) ? "edit" : "view",
         };
       });
     });
@@ -249,7 +250,7 @@ export function PropertyModalProvider({ children }: { children: ReactNode }) {
   const dialog =
     state.open && mounted ? (
       <ModalShell
-        title={state.mode === "edit" ? "Edit Listing" : "Property Details"}
+        title={state.mode === "edit" ? state.data?.canEdit ? "Edit Listing" : "Assign a User" : "Property Details"}
         wide={state.mode === "edit"}
         onClose={close}
       >
@@ -274,19 +275,20 @@ export function PropertyModalProvider({ children }: { children: ReactNode }) {
           <div>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h1 className="font-display text-2xl font-semibold">
-                Edit {state.data.refNo}
+                {state.data.canEdit ? "Edit" : "Assign"} {state.data.refNo}
               </h1>
               <button
                 type="button"
                 onClick={() =>
-                  setState((prev) => ({ ...prev, mode: "view" }))
+                  load(state.data!.refNo, "view")
                 }
                 className="text-sm font-semibold text-[var(--brand-deep)] hover:underline"
               >
                 ← Back to details
               </button>
             </div>
-            <PropertyForm
+            {state.data.assignment ? <PropertyAssignmentEditor key={state.data.refNo} refNo={state.data.refNo} assignment={state.data.assignment} /> : null}
+            {state.data.canEdit ? <PropertyForm
               mode="edit"
               refNo={state.data.refNo}
               complexes={state.data.complexes}
@@ -299,7 +301,7 @@ export function PropertyModalProvider({ children }: { children: ReactNode }) {
                 close();
                 router.refresh();
               }}
-            />
+            /> : null}
           </div>
         ) : null}
       </ModalShell>

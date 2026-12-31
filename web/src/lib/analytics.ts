@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export type NamedCount = { name: string; value: number };
 export type DayCount = { day: string; count: number };
+export type PropertyBreakdownRow = { opportunity: string; type: string; value: number };
 
 /** Rows (months or days) × columns (agents) of listing counts. */
 export type AgentMatrix = {
@@ -108,6 +109,7 @@ export type AdminAnalytics = {
   byType: NamedCount[];
   statusByType: { type: string; status: string; value: number }[];
   byOpportunity: NamedCount[];
+  propertyBreakdown: PropertyBreakdownRow[];
   activeCities: NamedCount[];
   activeCitiesOther: number;
   byDay: DayCount[];
@@ -374,6 +376,7 @@ export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAn
   const breakdown = (breakdownRes.data ?? {}) as {
     opportunity?: { name: string; value: number }[];
     active_cities?: { name: string; value: number }[];
+    property_breakdown?: { opportunity: string; type: string; value: number | string }[];
   };
   const toNamed = (rows?: { name: string; value: number }[]) =>
     (rows ?? []).map((r) => ({ name: String(r.name), value: num(r.value) }));
@@ -456,6 +459,9 @@ export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAn
       value: num(r.cnt),
     })),
     byOpportunity: toNamed(breakdown.opportunity),
+    propertyBreakdown: (breakdown.property_breakdown ?? []).map((r) => ({
+      opportunity: r.opportunity, type: r.type, value: num(r.value),
+    })),
     activeCities: allCities.filter((c) => !isCatchAll(c.name)).slice(0, 10),
     activeCitiesOther: allCities
       .filter((c) => isCatchAll(c.name))

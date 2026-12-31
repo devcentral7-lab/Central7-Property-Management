@@ -13,6 +13,8 @@ import { loadSocialMediaStatus } from "@/lib/social-status";
 import { createClient } from "@/lib/supabase/server";
 import { propertyDocumentsConfigured } from "@/lib/property-document-storage";
 import type { ComplexOption } from "@/app/app/properties/new/property-form";
+import { canAssignProperty, type PropertyAssignment } from "@/lib/property-assignment";
+import { loadAssignmentUsers, loadPropertyStaffContact } from "@/lib/property-assignment-server";
 
 function s(v: unknown): string {
   if (v == null) return "";
@@ -29,6 +31,8 @@ export type PropertyModalData = {
   details: PropertyDetailsModel;
   events: PropertyModalEvent[];
   canEdit: boolean;
+  canAssign: boolean;
+  assignment: PropertyAssignment | null;
   editReady: boolean;
   canChangeStatus: boolean;
   canManagePhotos: boolean;
@@ -78,8 +82,9 @@ export async function getPropertyModalData(
         property.created_by_name === profile.display_name);
     const isAdmin = profile.role === "Admin";
     const canEdit = isAdmin;
+    const canAssign = !socialOnly && canAssignProperty(profile, property);
 
-    const [{ data: lastEvent }, { data: complex }, options, social, complexes] =
+    const [{ data: lastEvent }, { data: complex }, options, social, complexes, staffContact, assignmentUsers] =
       await Promise.all([
         socialOnly ? Promise.resolve({ data: null }) : supabase.from("property_status_events").select("requested_platforms").eq("ref_no", refNo).neq("requested_platforms", "{}").is("archived_at", null).order("occurred_at", { ascending: false }).limit(1).maybeSingle(),
         property.apartment_complex_id
@@ -92,6 +97,8 @@ export async function getPropertyModalData(
         loadFormOptions(),
         loadSocialMediaStatus(refNo),
         includeEdit && isAdmin ? loadComplexOptions() : Promise.resolve([]),
+        socialOnly ? Promise.resolve(null) : loadPropertyStaffContact(property),
+        includeEdit && canAssign ? loadAssignmentUsers() : Promise.resolve([]),
       ]);
 
     const attrs = (property.type_attributes || {}) as Record<string, unknown>;
@@ -101,6 +108,7 @@ export async function getPropertyModalData(
         complexName: complex?.name ?? null,
         complexAmenities: complex?.amenities ?? [],
         hideContact: socialOnly,
+        staffContact,
       }),
       social,
     };
@@ -119,7 +127,9 @@ export async function getPropertyModalData(
         details,
         events: [],
         canEdit: canEdit && !socialOnly,
-        editReady: includeEdit && isAdmin && !socialOnly,
+        canAssign,
+        assignment: includeEdit && canAssign ? { userId: property.assigned_user_id ?? null, version: property.assignment_version ?? 0, users: assignmentUsers } : null,
+        editReady: includeEdit && (isAdmin || canAssign) && !socialOnly,
         canChangeStatus: !socialOnly && (isAdmin || isOwner),
         canManagePhotos: !socialOnly && (isAdmin || isOwner),
         canManageDocuments: !socialOnly && (isAdmin || property.created_by === profile.id),

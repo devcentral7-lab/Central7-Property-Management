@@ -68,6 +68,8 @@ function auditActionLabel(
       return "Listing created";
     case "update":
       return "Listing updated";
+    case "assignment":
+      return "Staff contact changed";
     case "data_change_done":
       return "Data change completed";
     case "ikman_republish_approved":
