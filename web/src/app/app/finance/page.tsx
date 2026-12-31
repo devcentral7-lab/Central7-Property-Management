@@ -11,23 +11,19 @@ import { requireProfile } from "@/lib/auth";
 import {
   currentYear,
   financeListQuery,
+  financeFiltersFromParams,
   formatDate,
   formatLkr,
   invoiceHref,
   loadFinance,
   monthLabel,
   REVENUE_TYPES,
-  type FinanceFilters,
 } from "@/lib/finance";
 import { FinanceHeader, PaymentBadge, primaryButton, secondaryButton } from "./finance-ui";
 import { QuarterlyChart } from "./quarterly-chart";
 import { RevenueSummary, TYPE_COLOR } from "./revenue-summary";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
-
-function one(v: string | string[] | undefined) {
-  return Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
-}
 
 const inputClass = "mt-1 w-full rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-sm font-normal";
 
@@ -119,17 +115,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
   if (profile.role !== "Admin") redirect("/app");
 
   const sp = await searchParams;
-  const filters: FinanceFilters = {
-    agent: one(sp.agent),
-    year: one(sp.year) || String(currentYear()),
-    quarter: one(sp.quarter),
-    month: one(sp.month),
-    from: one(sp.from),
-    to: one(sp.to),
-    type: one(sp.type),
-    status: one(sp.status),
-    q: one(sp.q),
-  };
+  const filters = financeFiltersFromParams(sp);
   const page = pageFromParam(sp.page);
   const listQuery = financeListQuery({ ...filters, page: page > 1 ? String(page) : "" });
 
@@ -184,6 +170,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
             <Link href="/app/finance/payment-vouchers/new" className={secondaryButton}>
               Payment Voucher
             </Link>
+            <a href={`/api/finance/export?${financeListQuery(filters)}`} className={secondaryButton}>
+              Download report (Excel)
+            </a>
           </>
         }
       />
@@ -444,7 +433,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
       <Section
         id="invoices"
         title="Invoices"
-        subtitle={`${period}${filters.type ? ` · ${filters.type}` : ""}${
+        subtitle={`${period}${agentName ? " · selected agent’s share" : ""}${filters.type ? ` · ${filters.type}` : ""}${
           filters.status
             ? ` · ${filters.status === "paid" ? "Paid" : filters.status === "void" ? "Void" : "Outstanding"}`
             : ""
@@ -456,6 +445,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Sear
           </span>
         }
       >
+        {agentName ? <p className="mb-3 text-xs text-[var(--muted)]">Amounts show only {agentName}&apos;s credited share. Received and outstanding amounts are allocated in the same proportion as their share of each invoice.</p> : null}
         <ul className="-my-3 divide-y divide-[var(--line)] md:hidden">
           {invoices.map((inv) => (
             <LinkRow key={inv.id} href={invoiceHref(inv.id, listQuery)} as="li" className="-mx-2 rounded-lg px-2 py-3">

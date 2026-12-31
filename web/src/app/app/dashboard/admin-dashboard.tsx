@@ -9,6 +9,7 @@ import type {
 } from "@/lib/analytics";
 import type { AgentSales, PerformancePeriod, SalesFigures } from "@/lib/finance-shared";
 import { AgentSalesCards } from "@/app/app/dashboard/agent-sales";
+import { PropertyBreakdown } from "@/app/app/dashboard/property-breakdown";
 import { PropertyLink } from "@/app/app/properties/property-modal";
 import { PerformanceFilters } from "@/app/app/dashboard/performance-filters";
 import { SalesFiguresView } from "@/app/app/dashboard/sales-figures";
@@ -922,6 +923,10 @@ export function AdminDashboard({
         ) : (
           <p role="alert" className="text-sm text-[var(--muted)]">{agentSales?.error ?? "Could not load agent sales right now."}</p>
         )}
+      </Section>
+
+      <Section title="Property Breakdown" subtitle="Current inventory · all dates and statuses" icon="table" defaultOpen>
+        <PropertyBreakdown rows={data.propertyBreakdown} />
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">

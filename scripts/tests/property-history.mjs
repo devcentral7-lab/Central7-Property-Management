@@ -49,5 +49,7 @@ assert.equal(result.filter(e=>e.history_kind==='crm').length,40);checks++;
 assert.equal(result.at(-1).id,'audit-created','Creation survives busy histories without exceeding tab limits');checks++;
 assert.equal(result.filter(e=>e.id==='audit-created').length,1);checks++;
 assert.equal(result.filter(e=>e.action==='Listing updated')[0].id,'audit-update-54');checks++;
+events=[];audits=[{...normal[0],id:'assignment',action:'assignment',actor_name:'Owner',summary:'Original listing contact → Assigned User'}];
+result=await loadPropertyActivity('C7-100');assert.equal(result[0].action,'Staff contact changed');checks++;assert.equal(result[0].actor_name,'Owner');checks++;assert.equal(result[0].comment,'Original listing contact → Assigned User');checks++;assert.equal(result[0].history_kind,'normal');checks++;
 events=[];audits=[];assert.deepEqual(await loadPropertyActivity('C7-100'),[]);checks++;
 console.log(`Property history passed: ${checks} checks (source grouping, CRM/normal limits, property scoping, chronological order and preserved details).`);

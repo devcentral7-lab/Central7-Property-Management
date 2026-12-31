@@ -31,6 +31,11 @@ await build({ absWorkingDir:web, outfile:path.join(out,'app.js'), bundle:true, p
       byAgent:[{name:'Jeyandran',total:3,direct:3,partner:0},{name:'Sherden',total:2,direct:1,partner:1}],
       kpis:{total:5,active:3,added30d:5,socialOpen:119,republishOpen:0,dropped:2,lost:1,closed:1,republishEvents:2},
       byStatus:[],byType:[],statusByType:[],byOpportunity:[],activeCities:[],activeCitiesOther:0,byDay:[],trend:[],trendUnit:'day',byCreator:[],
+      propertyBreakdown:new URLSearchParams(location.search).has('inventory-empty')?[]:[
+        {opportunity:'Rent Out',type:'Apartment',value:1582},{opportunity:'Rent Out',type:'House',value:634},
+        {opportunity:'Rent Out',type:'Land',value:35},{opportunity:'Rent Out',type:'Commercial Property',value:663},
+        {opportunity:'Sell',type:'Apartment',value:2940},{opportunity:'Sell',type:'House',value:2033},
+        {opportunity:'Sell',type:'Land',value:2299},{opportunity:'Sell',type:'Commercial Property',value:526}],
       details:{yearLabel:'2026',monthLabel:'December 2026',monthlyByAgent:matrix,dailyByAgent:matrix,statusColumns:[],typeRows:[],statusByType:{},cities:[],doNotPublish:[],socialDaily:[],socialUnit:'day'}};
     const rows=[{id:'a',name:'Jeyandran',total:1250000,sale:1000000,rental:250000,other:0,invoices:3},{id:'b',name:'Sherden',total:750000,sale:500000,rental:200000,other:50000,invoices:2}];
     const params=new URLSearchParams(location.search);
@@ -74,16 +79,35 @@ try {
   assert.match(await first.textContent(),/LKR 1,250,000/);assert.match(await first.textContent(),/3 invoices/);
   assert.match(await first.textContent(),/Sale.*LKR 1,000,000/);assert.match(await first.textContent(),/Rental.*LKR 250,000/);
   assert.equal(await section.getByRole('article').count(),2);
+  const breakdown=page.locator('details').filter({has:page.locator('summary').getByText('Property Breakdown',{exact:true})});
+  assert.equal(await breakdown.getAttribute('open'),'');
+  assert.deepEqual(await breakdown.getByRole('columnheader').allTextContents(),['Listing','Apartment','House','Land','Commercial']);
+  assert.deepEqual(await breakdown.getByRole('rowheader').allTextContents(),['Rent','Sale']);
+  for(const [label,opportunity,values] of [['Rent','Rent Out',[1582,634,35,663]],['Sale','Sell',[2940,2033,2299,526]]]){
+    for(const [i,type] of ['Apartment','House','Land','Commercial Property'].entries()){
+      const link=breakdown.getByRole('row').filter({has:page.getByRole('rowheader',{name:label,exact:true})}).getByRole('link').nth(i);
+      assert.equal(await link.textContent(),values[i].toLocaleString());
+      const url=new URL(await link.getAttribute('href'),base);assert.equal(url.pathname,'/app/properties');assert.equal(url.searchParams.get('opportunity_type'),opportunity);assert.equal(url.searchParams.get('property_type'),type);assert.equal(url.searchParams.get('status'),'');assert.equal(url.searchParams.has('status'),true);
+    }
+  }
+  await breakdown.screenshot({path:path.join(out,'property-breakdown-desktop.png')});
   await section.screenshot({path:path.join(out,'sales-by-agent-desktop.png')});
   await section.locator('summary').click();assert.equal(await first.isVisible(),false);await section.locator('summary').click();assert.equal(await first.isVisible(),true);
   await page.setViewportSize({width:390,height:844});
+  assert.ok(await breakdown.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  const matrix=breakdown.getByRole('region',{name:'Property breakdown by opportunity and type'});assert.ok(await matrix.evaluate(el=>el.scrollWidth>el.clientWidth));
+  await matrix.evaluate(el=>el.scrollLeft=el.scrollWidth);await breakdown.getByRole('columnheader',{name:'Commercial',exact:true}).waitFor();
+  const matrixBox=await matrix.boundingBox(),rowLabelBox=await breakdown.getByRole('rowheader',{name:'Rent',exact:true}).boundingBox();assert.ok(rowLabelBox.x>=matrixBox.x&&rowLabelBox.x<matrixBox.x+matrixBox.width);
+  await breakdown.screenshot({path:path.join(out,'property-breakdown-mobile.png')});
+  await breakdown.locator('summary').click();assert.equal(await matrix.isVisible(),false);await breakdown.locator('summary').click();assert.equal(await matrix.isVisible(),true);
   assert.ok(await queueGroup.evaluate(el=>el.scrollWidth<=el.clientWidth));await queueGroup.screenshot({path:path.join(out,'platform-queue-mobile.png')});
   assert.ok(await approvalGroup.evaluate(el=>el.scrollWidth<=el.clientWidth));await approvalGroup.screenshot({path:path.join(out,'awaiting-approval-mobile.png')});
   assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth));
   await section.screenshot({path:path.join(out,'sales-by-agent-mobile.png')});
   await page.goto(base+'?empty');await section.getByText('No sales recorded in Finance for this period.',{exact:true}).waitFor();assert.equal(await section.getByRole('article').count(),0);
   await page.goto(base+'?error');await section.getByRole('alert').getByText('Could not load agent sales right now.',{exact:true}).waitFor();assert.equal(await section.getByText('No sales recorded in Finance for this period.',{exact:true}).count(),0);
+  await page.goto(base+'?inventory-empty');assert.deepEqual(await breakdown.locator('tbody td').allTextContents(),Array(8).fill('0'));
   assert.deepEqual(errors,[]);
-  console.log('Admin dashboard browser passed: four approval and seven platform queue labels/counts/links, complete waiting total, sales placement/figures, folding, mobile layout, empty and error states.');
+  console.log('Admin dashboard browser passed: property Rent/Sale matrix, all 8 counts and matching all-status property links, sticky mobile row labels, zero inventory, four approval and seven platform queue cards, sales figures, folding and error states.');
   console.log('Synthetic screenshots: '+out);
 } finally {await browser.close();server.close();}

@@ -18,6 +18,8 @@ import { loadSocialMediaStatus } from "@/lib/social-status";
 import { createClient } from "@/lib/supabase/server";
 import { propertyDocumentsConfigured } from "@/lib/property-document-storage";
 import { PropertyDocumentsPanel } from "./property-documents-panel";
+import { canAssignProperty } from "@/lib/property-assignment";
+import { loadPropertyStaffContact } from "@/lib/property-assignment-server";
 
 export async function loadPropertyDetail(refNoRaw: string) {
   const refNo = decodeURIComponent(refNoRaw).toUpperCase();
@@ -43,8 +45,9 @@ export async function loadPropertyDetail(refNoRaw: string) {
       property.created_by_name === profile.display_name);
   const isAdmin = profile.role === "Admin";
   const canEdit = isAdmin && !socialOnly;
+  const canAssign = !socialOnly && canAssignProperty(profile, property);
 
-  const [{ data: lastEvent }, { data: complex }, options, social] =
+  const [{ data: lastEvent }, { data: complex }, options, social, staffContact] =
     await Promise.all([
       socialOnly ? Promise.resolve({ data: null }) : supabase.from("property_status_events").select("requested_platforms").eq("ref_no", refNo).neq("requested_platforms", "{}").is("archived_at", null).order("occurred_at", { ascending: false }).limit(1).maybeSingle(),
       property.apartment_complex_id
@@ -56,6 +59,7 @@ export async function loadPropertyDetail(refNoRaw: string) {
         : Promise.resolve({ data: null as { name: string; amenities: string[] | null } | null }),
       loadFormOptions(),
       loadSocialMediaStatus(refNo),
+      socialOnly ? Promise.resolve(null) : loadPropertyStaffContact(property),
     ]);
 
   const details = {
@@ -63,6 +67,7 @@ export async function loadPropertyDetail(refNoRaw: string) {
       complexName: complex?.name ?? null,
       complexAmenities: complex?.amenities ?? [],
       hideContact: socialOnly,
+      staffContact,
     }),
     social,
   };
@@ -75,6 +80,7 @@ export async function loadPropertyDetail(refNoRaw: string) {
     details,
     options,
     canEdit,
+    canAssign,
     canChangeStatus: !socialOnly && (isAdmin || isOwner),
     canManageDocuments: !socialOnly && (isAdmin || property.created_by === profile.id),
     socialOnly,
@@ -92,6 +98,7 @@ export async function PropertyDetailContent({ refNo }: DetailProps) {
     details,
     options,
     canEdit,
+    canAssign,
     canChangeStatus,
     canManageDocuments,
     socialOnly,
@@ -114,12 +121,12 @@ export async function PropertyDetailContent({ refNo }: DetailProps) {
           ) : null}
           {!socialOnly ? <ActivityButton key={property.ref_no} refNo={property.ref_no} /> : null}
           {!socialOnly ? <ExportPdfButton refNo={property.ref_no} /> : null}
-          {canEdit ? (
+          {canEdit || canAssign ? (
             <Link
               href={`/app/properties/${property.ref_no}/edit`}
               className="rounded-full border border-[var(--line)] px-4 py-2 text-sm font-semibold hover:bg-[var(--bg-accent)]"
             >
-              Edit Listing
+              {canEdit ? "Edit Listing" : "Assign a User"}
             </Link>
           ) : null}
         </>

@@ -11,6 +11,7 @@ import {
   type FinanceFilters,
   type FinanceInvoice,
   type FinanceInvoiceDetail,
+  type FinanceInvoiceReport,
   type FinanceTargetRow,
   type MyPerformance,
   type PerformancePeriod,
@@ -40,7 +41,7 @@ export async function loadAgentSales(range: DashboardRange): Promise<AgentSales[
   }));
 }
 
-/** `page` is 1-based; the list RPC has no offset, so it fetches up to this page plus one row to tell if more exist. */
+/** `page` is 1-based; fetch one page plus a row to detect the next page. */
 export async function loadFinance(f: FinanceFilters, page = 1) {
   const supabase = await createClient();
   const skip = (page - 1) * PAGE_SIZE;
@@ -57,14 +58,15 @@ export async function loadFinance(f: FinanceFilters, page = 1) {
       p_year: range.year,
       p_agent: agent,
     }),
-    supabase.rpc("finance_invoice_list", {
+    supabase.rpc("finance_invoice_page", {
       p_from: range.from,
       p_to: range.to,
       p_agent: agent,
       p_type: type,
       p_status: status,
       p_q: q,
-      p_limit: skip + PAGE_SIZE + 1,
+      p_limit: PAGE_SIZE + 1,
+      p_offset: skip,
     }),
     supabase.rpc("finance_agents"),
     supabase.rpc("finance_years"),
@@ -73,7 +75,7 @@ export async function loadFinance(f: FinanceFilters, page = 1) {
   const error = dashboard.error || invoices.error || agents.error || years.error;
   if (error) throw new Error(error.message);
 
-  const fetched = ((invoices.data ?? []) as FinanceInvoice[]).slice(skip);
+  const fetched = (invoices.data ?? []) as FinanceInvoice[];
   return {
     range,
     dashboard: dashboard.data as FinanceDashboard,
@@ -82,6 +84,20 @@ export async function loadFinance(f: FinanceFilters, page = 1) {
     agents: (agents.data ?? []) as FinanceAgent[],
     years: (years.data ?? []) as number[],
   };
+}
+
+/** Full filtered report, from one database snapshot; independent of list pagination. */
+export async function loadFinanceInvoiceReport(f: FinanceFilters) {
+  const range = resolveFinanceRange(f);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("finance_invoice_report", {
+    p_from: range.from, p_to: range.to, p_agent: UUID_RE.test(f.agent) ? f.agent : null,
+    p_type: (REVENUE_TYPES as readonly string[]).includes(f.type) ? f.type : null,
+    p_status: ["paid", "outstanding", "void"].includes(f.status) ? f.status : null,
+    p_q: f.q.trim().slice(0, 100) || null,
+  });
+  if (error) throw new Error(error.message);
+  return { ...(data as FinanceInvoiceReport), range };
 }
 
 export async function loadFinanceAgents() {

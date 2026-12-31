@@ -12,6 +12,7 @@ import { loadFormOptions } from "@/lib/form-options";
 import { mergeAmenityLists } from "@/lib/property-details";
 import { typeSpecificKeys } from "@/lib/property-fields";
 import { createClient } from "@/lib/supabase/server";
+import { loadPropertyStaffContact } from "@/lib/property-assignment-server";
 
 /** "client" is Central7-branded for buyers/tenants; "agent" is unbranded property data only. */
 export type PdfCopy = "client" | "agent";
@@ -118,7 +119,7 @@ export async function loadPropertyPdfData(
   if (error) throw new Error(error.message);
   if (!p) return null;
 
-  const [{ data: complex }, photos, { data: staffContact }, formOptions] = await Promise.all([
+  const [{ data: complex }, photos, staffContact, formOptions] = await Promise.all([
     p.apartment_complex_id
       ? supabase
           .from("apartment_complexes")
@@ -127,13 +128,7 @@ export async function loadPropertyPdfData(
           .maybeSingle()
       : Promise.resolve({ data: null as { name: string; amenities: string[] | null } | null }),
     loadPhotos(supabase, p.id, p.ref_no),
-    copy === "client" && (p.created_by || p.created_by_name)
-      ? supabase
-          .from("profiles")
-          .select("display_name, mobile_number")
-          .eq(p.created_by ? "id" : "display_name", p.created_by || p.created_by_name)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
+    copy === "client" ? loadPropertyStaffContact(p) : Promise.resolve(null),
     loadFormOptions(),
   ]);
 
@@ -225,8 +220,8 @@ export async function loadPropertyPdfData(
     description: has(p.comments) ? String(p.comments).trim() : null,
     contact: copy === "client"
       ? {
-          name: staffContact?.mobile_number ? staffContact.display_name : COMPANY.name,
-          phone: staffContact?.mobile_number || COMPANY.phone,
+          name: staffContact?.phone ? staffContact.name : COMPANY.name,
+          phone: staffContact?.phone || COMPANY.phone,
         }
       : null,
     company: COMPANY,

@@ -1,5 +1,6 @@
 import { typeSpecificKeys } from "@/lib/property-fields";
 import type { SocialMediaStatus } from "@/lib/social-status";
+import type { StaffContact } from "@/lib/property-assignment";
 
 type Count = number | null | undefined;
 
@@ -98,6 +99,7 @@ export function buildPropertyDetails(
     complexName?: string | null;
     complexAmenities?: readonly string[] | null;
     hideContact?: boolean;
+    staffContact?: StaffContact | null;
   } = {},
 ): PropertyDetailsModel {
   const propertyType = str(p.property_type);
@@ -176,6 +178,8 @@ export function buildPropertyDetails(
   const record = collect([
     ["Partner ref no", attrs.agent_ref_no],
     ["Created by", p.created_by_name],
+    ["Staff contact", extras.hideContact ? null : extras.staffContact?.name],
+    ["Staff phone", extras.hideContact ? null : extras.staffContact?.phone, true, extras.staffContact?.phone ? telHref(extras.staffContact.phone) : undefined],
     [
       "Created",
       has(p.created_at)
@@ -197,6 +201,8 @@ export function buildPropertyDetails(
         : null,
     ],
   ]);
+
+  for (const field of record) if (field.href?.startsWith("tel:")) field.phone = true;
 
   const sections: DetailSection[] = (
     [

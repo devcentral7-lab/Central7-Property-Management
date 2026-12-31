@@ -222,6 +222,21 @@ export type FinanceFilters = {
   q: string;
 };
 
+/** One filter parser for the Finance page and its Excel report. */
+export function financeFiltersFromParams(params: Record<string, string | string[] | undefined>): FinanceFilters {
+  const one = (key: string) => {
+    const value = params[key];
+    return (Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
+  };
+  return {
+    agent: one("agent"), year: one("year") || String(currentYear()),
+    quarter: one("quarter"), month: one("month"), from: one("from"), to: one("to"),
+    type: one("type"), status: one("status"), q: one("q").slice(0, 100),
+  };
+}
+
+export type FinanceInvoiceReport = { invoices: FinanceInvoice[]; agent_name: string | null };
+
 const FILTER_KEYS: (keyof FinanceFilters | "page")[] = [
   "agent",
   "year",
