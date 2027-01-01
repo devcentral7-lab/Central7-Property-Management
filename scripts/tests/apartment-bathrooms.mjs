@@ -71,3 +71,16 @@ assert.equal(api.diffPropertyFields({contact_agent_id:null},property).some(field
 writes=[];agentForm.set('contact_agent_id','forged');assert.equal((await api.updateProperty(agentForm)).ok,false);assert.equal(writes.length,0);
 agentForm.set('contact_type','Direct');assert.equal((await api.updateProperty(agentForm)).ok,true);assert.equal(property.contact_agent_id,null);
 console.log('Property agent identity passed: save payload, UUID validation, contact-type clearing and readable history.');
+
+// Listing choices exclude historical values; unrelated edits preserve an existing one.
+for(const opportunity of ['Buy','Rent Wanted']){
+  property.opportunity_type='Sell';const invalid=form('1','2');invalid.set('opportunity_type',opportunity);writes=[];
+  assert.equal((await api.updateProperty(invalid)).ok,false);assert.equal(writes.length,0);
+  invalid.set('required_image',new File([image],'property.png',{type:'image/png'}));
+  assert.equal((await api.createPropertyForAttachmentUpload(invalid)).ok,false);assert.equal(writes.length,0);
+  property.opportunity_type=opportunity;assert.equal((await api.updateProperty(invalid)).ok,true);
+  assert.equal(property.opportunity_type,opportunity);
+}
+property.opportunity_type='Sell';const rental=form('1','2');rental.set('opportunity_type','Rent Out');
+assert.equal((await api.updateProperty(rental)).ok,true);assert.equal(property.opportunity_type,'Rent Out');
+console.log('Opportunity choices passed: Sell/Rent allowed; new historical values rejected before writes; unchanged historical edits preserved.');

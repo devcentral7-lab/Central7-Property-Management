@@ -30,12 +30,13 @@ const drive=globalThis.auditFixesDrive={files:{
 }};
 process.env.GOOGLE_SERVICE_ACCOUNT_JSON='{}';process.env.PHOTOS_ROOT_FOLDER_ID='root';
 await build({absWorkingDir:web,outfile:path.join(tmp,'test.cjs'),bundle:true,platform:'node',format:'cjs',
-  stdin:{resolveDir:web,contents:`export * from './src/lib/drive/photos';export {creatorFilter} from './src/lib/property-ownership';export {opportunityLabel} from './src/lib/opportunity';export {OPPORTUNITY_TYPES} from './src/lib/constants';export {reviewLegacyWork} from './src/app/app/work-review/actions';`},
+  stdin:{resolveDir:web,contents:`export * from './src/lib/drive/photos';export {creatorFilter} from './src/lib/property-ownership';export {opportunityLabel,opportunityChoiceLabel,allowedListingOpportunity} from './src/lib/opportunity';export {loadFormOptions} from './src/lib/form-options';export {OPPORTUNITY_TYPES} from './src/lib/constants';export {reviewLegacyWork} from './src/app/app/work-review/actions';`},
   plugins:[{name:'services',setup(b){
-    b.onResolve({filter:/^(googleapis|@\/lib\/supabase\/admin|@\/lib\/supabase\/server|@\/lib\/auth|next\/cache)$/},a=>({path:a.path,namespace:'fake'}));
+    b.onResolve({filter:/^(googleapis|@\/lib\/supabase\/admin|@\/lib\/supabase\/server|@\/lib\/auth|@\/lib\/lookup-cache|next\/cache)$/},a=>({path:a.path,namespace:'fake'}));
     b.onLoad({filter:/.*/,namespace:'fake'},({path:p})=>({contents:p==='googleapis'?`export const google={auth:{GoogleAuth:class{}},drive:()=>globalThis.auditFixesDrive};`:
       p==='@/lib/supabase/admin'?`export const createAdminClient=()=>({rpc:async()=>({data:globalThis.auditFixesTest.hidden,error:globalThis.auditFixesTest.visibilityError})});`:
       p==='@/lib/auth'?`export const requireProfile=async()=>({id:'admin',role:globalThis.auditFixesTest.role});`:
+      p==='@/lib/lookup-cache'?`export const loadLookupSnapshot=async()=>({form_lists:[{key:'opportunity_types',value:['Sell','Rent Out','Buy','Rent Wanted']}]});`:
       p==='next/cache'?`export const revalidatePath=p=>globalThis.auditFixesTest.paths.push(p);`:
       `export const createClient=async()=>({rpc:async(name,args)=>{globalThis.auditFixesTest.calls.push({name,args});return {error:globalThis.auditFixesTest.rpcError};}});`}));
   }}]});
@@ -52,6 +53,10 @@ await assert.rejects(()=>api.assertFileInPropertyFolder('hidden-photo','C7-8660'
 eq(await api.resolvePhotoRef('hidden-photo'),null);eq(await api.resolvePhotoRef('z-photo'),'C7-8660');
 state.visibilityError={message:'Unavailable'};await assert.rejects(()=>api.listPropertyPhotos('C7-8660'),/verify photo visibility/);checks++;state.visibilityError=null;
 eq(api.OPPORTUNITY_TYPES,['Sell','Rent Out','Buy','Rent Wanted']);
+eq((await api.loadFormOptions()).opportunityTypes,['Sell','Rent Out']);
+eq(['Sell','Rent Out'].map(api.opportunityChoiceLabel),['Sell','Rent']);
+eq(api.allowedListingOpportunity('Buy'),false);eq(api.allowedListingOpportunity('Rent Wanted','Sell'),false);
+eq(api.allowedListingOpportunity('Buy','Buy'),true);
 eq(api.opportunityLabel('Buy'),'Wanted to buy');eq(api.opportunityLabel('Rent Wanted'),'Wanted to rent');
 eq(api.creatorFilter('11111111-1111-4111-8111-111111111111','Legacy Name'),'created_by.eq.11111111-1111-4111-8111-111111111111,and(created_by.is.null,created_by_name.eq."Legacy Name")');
 eq(api.creatorFilter(null,'Old "Name", X'),'and(created_by.is.null,created_by_name.eq."Old \\"Name\\", X")'.replaceAll('\\\\','\\'));

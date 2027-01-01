@@ -6,13 +6,13 @@ import {
   AMENITIES_LIST,
   CONTACT_TYPES,
   FURNISHED_LIST,
-  OPPORTUNITY_TYPES,
   PROPERTY_TYPES,
   SOCIAL_MEDIA_PLATFORMS,
   STATUS_CHANGE_OPTIONS,
   STATUS_LIST,
 } from "@/lib/constants";
 import { loadLookupSnapshot } from "@/lib/lookup-cache";
+import { LISTING_OPPORTUNITY_TYPES } from "@/lib/opportunity";
 
 export type { AmenityCategory, AmenityOption } from "@/lib/amenity-category";
 
@@ -93,7 +93,7 @@ const FALLBACK: FormOptions = {
   amenities: FALLBACK_AMENITY_OPTIONS.map((a) => a.name),
   amenityOptions: FALLBACK_AMENITY_OPTIONS,
   contactTypes: [...CONTACT_TYPES],
-  opportunityTypes: [...OPPORTUNITY_TYPES],
+  opportunityTypes: [...LISTING_OPPORTUNITY_TYPES],
   propertyTypes: [...PROPERTY_TYPES],
   furnished: [...FURNISHED_LIST],
   currencies: ["LKR", "USD"],
@@ -133,7 +133,7 @@ function fromRows(
     amenities: amenityOptions.map((a) => a.name),
     amenityOptions,
     contactTypes: pick("contact_types", FALLBACK.contactTypes),
-    opportunityTypes: pick("opportunity_types", FALLBACK.opportunityTypes),
+    opportunityTypes: [...LISTING_OPPORTUNITY_TYPES],
     propertyTypes: pick("property_types", FALLBACK.propertyTypes),
     furnished: pick("furnished_list", FALLBACK.furnished),
     currencies: pick("currencies", FALLBACK.currencies),

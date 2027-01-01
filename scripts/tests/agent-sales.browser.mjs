@@ -13,7 +13,7 @@ const { chromium } = await import(pathToFileURL(process.argv[2]).href);
 const out = await fs.mkdtemp(path.join(os.tmpdir(),'central7-agent-sales-browser-'));
 const mocks = {
   link: "export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>;}",
-  navigation: "export const useRouter=()=>({push(){}});",
+  navigation: "export const useRouter=()=>({push(){},replace(href){window.lastNavigation=href;}});export const useSearchParams=()=>new URLSearchParams(location.search);",
   charts: "export const ColumnChart=()=>null,DonutChart=()=>null,HBarChart=()=>null,StackedBarChart=()=>null,TrendChart=()=>null;",
   period: "export const PeriodSelect=()=>null;",
   ref: "export const RefSearch=()=>null;",
@@ -80,6 +80,19 @@ try {
   assert.match(await first.textContent(),/Sale.*LKR 1,000,000/);assert.match(await first.textContent(),/Rental.*LKR 250,000/);
   assert.equal(await section.getByRole('article').count(),2);
   const breakdown=page.locator('details').filter({has:page.locator('summary').getByText('Property Breakdown',{exact:true})});
+  await breakdown.getByLabel('Property added from',{exact:true}).fill('2026-01-01');
+  await breakdown.getByLabel('Property added to',{exact:true}).fill('2026-12-31');
+  assert.deepEqual(await breakdown.getByLabel('Property breakdown status',{exact:true}).locator('option').allTextContents(),['All statuses','Active','Closed','Drop','Hold']);
+  await breakdown.getByLabel('Property breakdown status',{exact:true}).selectOption('Hold');
+  await breakdown.getByRole('button',{name:'Apply',exact:true}).click();
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_from'),'2026-01-01');
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_to'),'2026-12-31');
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_status'),'Hold');
+  await breakdown.getByRole('button',{name:'Clear',exact:true}).click();
+  assert.equal(await breakdown.getByLabel('Property added from',{exact:true}).inputValue(),'');
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.has('breakdown_from'),false);
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.has('breakdown_status'),false);
+  assert.equal(await breakdown.getByLabel('Property breakdown status',{exact:true}).inputValue(),'');
   assert.equal(await breakdown.getAttribute('open'),'');
   assert.deepEqual(await breakdown.getByRole('columnheader').allTextContents(),['Listing','Apartment','House','Land','Commercial']);
   assert.deepEqual(await breakdown.getByRole('rowheader').allTextContents(),['Rent','Sale']);

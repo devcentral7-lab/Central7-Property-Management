@@ -925,8 +925,8 @@ export function AdminDashboard({
         )}
       </Section>
 
-      <Section title="Property Breakdown" subtitle="Current inventory · all dates and statuses" icon="table" defaultOpen>
-        <PropertyBreakdown rows={data.propertyBreakdown} />
+      <Section title="Property Breakdown" subtitle="Current inventory · filter by property added date and status" icon="table" defaultOpen>
+        <PropertyBreakdown rows={data.propertyBreakdown} range={data.propertyBreakdownRange} status={data.propertyBreakdownStatus} />
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">

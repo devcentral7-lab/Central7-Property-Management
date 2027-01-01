@@ -7,6 +7,7 @@ import {
 import { loadFormOptions } from "@/lib/form-options";
 import { loadLookupSnapshot } from "@/lib/lookup-cache";
 import { createClient } from "@/lib/supabase/server";
+import { propertyBreakdownRange, propertyBreakdownStatus, type PropertyBreakdownRange, type PropertyBreakdownStatus } from "@/lib/property-breakdown-range";
 
 export type NamedCount = { name: string; value: number };
 export type DayCount = { day: string; count: number };
@@ -110,6 +111,8 @@ export type AdminAnalytics = {
   statusByType: { type: string; status: string; value: number }[];
   byOpportunity: NamedCount[];
   propertyBreakdown: PropertyBreakdownRow[];
+  propertyBreakdownRange: PropertyBreakdownRange;
+  propertyBreakdownStatus: PropertyBreakdownStatus;
   activeCities: NamedCount[];
   activeCitiesOther: number;
   byDay: DayCount[];
@@ -281,7 +284,9 @@ function groupSocialByMonth(rows: SocialDailyRow[]): SocialDailyRow[] {
  * Admin home metrics from aggregate RPCs. The only row download is created_at and
  * agent for a past year's by-agent tables, which the details RPC only builds for the current year.
  */
-export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAnalytics> {
+export async function loadAdminAnalytics(range: DashboardRange, breakdownDates?: Partial<PropertyBreakdownRange> & { status?: string }): Promise<AdminAnalytics> {
+  const dates = propertyBreakdownRange(breakdownDates?.from, breakdownDates?.to);
+  const status = propertyBreakdownStatus(breakdownDates?.status);
   const supabase = await createClient();
   const now = new Date();
   const currentYear = colomboYear(now);
@@ -292,11 +297,15 @@ export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAn
   const fromIso = from.toISOString();
   const toIso = to.toISOString();
 
-  const [options, { data: rawBundle, error: bundleError }] = await Promise.all([
+  const [options, { data: rawBundle, error: bundleError }, filteredBreakdown] = await Promise.all([
     loadFormOptions(),
     supabase.rpc("admin_dashboard_bundle", { p_from: fromIso, p_to: toIso, p_past_year: pastYear }),
+    dates.from || dates.to || status
+      ? supabase.rpc("dashboard_property_breakdown", { p_from: dates.from || null, p_to: dates.to || null, p_status: status || null })
+      : null,
   ]);
   if (bundleError) throw new Error(bundleError.message);
+  if (filteredBreakdown?.error) throw new Error(filteredBreakdown.error.message);
   const bundle = rawBundle as {
     kpi: Record<string, unknown>;
     counts: { status: string; property_type: string; cnt: number | string }[];
@@ -459,7 +468,9 @@ export async function loadAdminAnalytics(range: DashboardRange): Promise<AdminAn
       value: num(r.cnt),
     })),
     byOpportunity: toNamed(breakdown.opportunity),
-    propertyBreakdown: (breakdown.property_breakdown ?? []).map((r) => ({
+    propertyBreakdownRange: dates,
+    propertyBreakdownStatus: status,
+    propertyBreakdown: ((filteredBreakdown ? filteredBreakdown.data : breakdown.property_breakdown) ?? []).map((r: PropertyBreakdownRow) => ({
       opportunity: r.opportunity, type: r.type, value: num(r.value),
     })),
     activeCities: allCities.filter((c) => !isCatchAll(c.name)).slice(0, 10),

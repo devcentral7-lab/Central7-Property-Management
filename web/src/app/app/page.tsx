@@ -58,7 +58,7 @@ export default async function AppHomePage({
       year: first(sp.sales_year),
     }, "year-to-date");
     const [result, companySales, agentSales] = await Promise.all([
-      loadAdminAnalytics(range).then(
+      loadAdminAnalytics(range, { from: first(sp.breakdown_from), to: first(sp.breakdown_to), status: first(sp.breakdown_status) }).then(
         (data) => ({ data, error: null }),
         (e: unknown) => ({
           data: null,
