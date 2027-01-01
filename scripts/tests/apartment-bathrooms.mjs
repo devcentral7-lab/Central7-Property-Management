@@ -84,3 +84,22 @@ for(const opportunity of ['Buy','Rent Wanted']){
 property.opportunity_type='Sell';const rental=form('1','2');rental.set('opportunity_type','Rent Out');
 assert.equal((await api.updateProperty(rental)).ok,true);assert.equal(property.opportunity_type,'Rent Out');
 console.log('Opportunity choices passed: Sell/Rent allowed; new historical values rejected before writes; unchanged historical edits preserved.');
+
+// Assignment is optional and is part of the initial property insert, not a second save.
+for(const assigned of [null,'','22222222-2222-4222-8222-222222222222']){
+  const create=form('1','2');create.set('required_image',new File([image],'property.png',{type:'image/png'}));
+  if(assigned!==null)create.set('assigned_user_id',assigned);
+  writes=[];assert.equal((await api.createPropertyForAttachmentUpload(create)).ok,true);
+  const inserted=writes.filter(write=>write.table==='properties');assert.equal(inserted.length,1);
+  assert.equal(inserted[0].payload.assigned_user_id,assigned||null);
+  assert.equal(inserted[0].payload.created_by,'admin');assert.equal(inserted[0].payload.created_by_name,'Admin');
+  assert.equal(inserted[0].payload.contact_name,'Owner');assert.equal(inserted[0].payload.contact_phone_1,'0771234567');
+  assert.equal(globalThis.audit.details.assigned_user_id,assigned||null);
+}
+const invalidAssignment=form('1','2');invalidAssignment.set('required_image',new File([image],'property.png',{type:'image/png'}));
+invalidAssignment.set('assigned_user_id','forged');writes=[];
+assert.equal((await api.createPropertyForAttachmentUpload(invalidAssignment)).ok,false);assert.equal(writes.length,0);
+// Ordinary admin edits must not reset the separately managed staff assignment.
+assert.equal((await api.updateProperty(invalidAssignment)).ok,true);
+assert.equal(Object.hasOwn(writes.find(write=>write.table==='properties').payload,'assigned_user_id'),false);
+console.log('Create-time staff assignment passed: optional defaults, one property insert, validation, creator/seller preservation, audit details and unchanged edit assignment.');

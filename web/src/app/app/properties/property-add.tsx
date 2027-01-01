@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isDriveConfigured } from "@/lib/drive/photos";
 import { propertyDocumentsConfigured } from "@/lib/property-document-storage";
 import { loadComplexOptions } from "@/lib/complexes-server";
+import { loadAssignmentUsers } from "@/lib/property-assignment-server";
 
 type Props = {
   isAdmin: boolean;
@@ -19,12 +20,13 @@ export async function PropertyAddPanel({ isAdmin, section }: Props) {
   }
 
   const supabase = await createClient();
-  const [complexes, options, { data: refRow }] = await Promise.all([
+  const [complexes, options, { data: refRow }, assignmentUsers] = await Promise.all([
     loadComplexOptions(),
     loadFormOptions(),
     section === "add"
       ? supabase.rpc("next_property_ref")
       : Promise.resolve({ data: null }),
+    section === "add" ? loadAssignmentUsers() : Promise.resolve([]),
   ]);
   const nextRef =
     ((Array.isArray(refRow) ? refRow[0] : refRow) as { ref_no?: string } | null)
@@ -71,6 +73,7 @@ export async function PropertyAddPanel({ isAdmin, section }: Props) {
           complexes={complexes ?? []}
           options={options}
           nextRef={nextRef}
+          assignmentUsers={assignmentUsers}
           driveConfigured={isDriveConfigured()}
           documentsConfigured={propertyDocumentsConfigured()}
         />

@@ -27,6 +27,7 @@ import { getApartmentComplexAmenities } from "@/app/app/properties/complex-actio
 import { PropertyAgentSearch } from "./property-agent-search";
 import type { PropertyAgentSuggestion } from "@/lib/property-agent";
 import { LISTING_OPPORTUNITY_TYPES, opportunityChoiceLabel } from "@/lib/opportunity";
+import { validStaffPhone, type AssignmentUser } from "@/lib/property-assignment";
 
 export type ComplexOption = { id: string; name: string };
 
@@ -115,6 +116,8 @@ type Props = {
   initialDoNotPublish?: boolean;
   complexes: ComplexOption[];
   options: FormOptions;
+  /** Create mode: optional staff contact, using the same users as the assignment editor. */
+  assignmentUsers?: AssignmentUser[];
   /** Edit mode: called after a successful save. */
   onSaved?: () => void;
 };
@@ -151,10 +154,13 @@ function PropertyFormInner({
   initialDoNotPublish = false,
   complexes,
   options,
+  assignmentUsers = [],
   onSaved,
   onReset,
 }: Props & { onReset?: () => void }) {
   const router = useRouter();
+  const [assignedUserId, setAssignedUserId] = useState("");
+  const assignedUser = assignmentUsers.find(user => user.id === assignedUserId);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [hasUploadedImage, setHasUploadedImage] = useState(false);
   const [documentFiles, setDocumentFiles] = useState<QueuedPropertyDocument[]>([]);
@@ -771,6 +777,22 @@ function PropertyFormInner({
             ) : null}
           </div>
         </FormSection>
+
+        {mode === "create" ? (
+          <section aria-label="Staff assignment" className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 sm:p-6">
+            <h2 className="font-display text-base font-semibold">Assign a User (Optional)</h2>
+            <p className="mt-1 text-sm text-[var(--muted)]">Choose the staff contact for this property and its client PDF. Leave blank to use your contact details.</p>
+            <label className="mt-4 block text-sm font-medium sm:max-w-md">
+              Assigned user
+              <select name="assigned_user_id" value={assignedUserId} onChange={event => setAssignedUserId(event.target.value)}
+                className="mt-1.5 block w-full rounded-xl border border-[var(--line)] bg-white px-3 py-2.5 font-normal">
+                <option value="">Original listing contact (you)</option>
+                {assignmentUsers.map(user => <option key={user.id} value={user.id} disabled={!validStaffPhone(user.phone)}>{user.name}{!validStaffPhone(user.phone) ? " — add a profile mobile number first" : ""}</option>)}
+              </select>
+            </label>
+            {assignedUser?.phone ? <p className="mt-2 text-sm text-[var(--muted)]">Staff phone: {assignedUser.phone}</p> : null}
+          </section>
+        ) : null}
 
         <FormSection step={3} title={`${typeLabel} Details`}>
           {!hasTypeDetails ? (
