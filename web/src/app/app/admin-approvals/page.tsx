@@ -263,7 +263,7 @@ function ApprovalTabs({ tab, q, pendingOnly, badgeByTab }: { tab: string; q: str
         {TABS.map((t) => {
           const params = new URLSearchParams({ tab: t.id });
           if (q) params.set("q", q);
-          if (pendingOnly) params.set("pending", "1");
+          params.set("pending", pendingOnly ? "1" : "0");
           const href = `/app/admin-approvals?${params}`;
           const active = tab === t.id;
           const badge = badgeByTab[t.id] ?? 0;
@@ -310,7 +310,7 @@ export default async function AdminApprovalsPage({
     ? (requested as TabId)
     : DEFAULT_TAB;
   const q = one(sp.q).trim();
-  const pendingOnly = one(sp.pending) === "1";
+  const pendingOnly = one(sp.pending) !== "0";
   const showPendingToggle = tab === "all" || tab === "data_change";
   const automaticQueueTab = tab === "drop" || tab === "lost" || tab === "closed" ? tab : null;
   const automaticQueueLabel = automaticQueueTab ? {drop:"Drop",lost:"Lost",closed:"Closed"}[automaticQueueTab] : "";
@@ -325,8 +325,8 @@ export default async function AdminApprovalsPage({
   const page = pageFromParam(sp.page);
   if (tab === "ikman") return <div>
     <h1 className="font-display text-2xl font-semibold sm:text-3xl">Admin Approvals</h1>
-    <ApprovalTabs tab={tab} q={q} pendingOnly={false} badgeByTab={{}} />
-    <IkmanApprovals q={q} page={page} />
+    <ApprovalTabs tab={tab} q={q} pendingOnly={pendingOnly} badgeByTab={{}} />
+    <IkmanApprovals q={q} page={page} pendingOnly={pendingOnly} />
   </div>;
 
   const from = (page - 1) * PAGE_SIZE;
@@ -569,7 +569,7 @@ export default async function AdminApprovalsPage({
   function hrefFor(p: number) {
     const params = new URLSearchParams({ tab });
     if (q) params.set("q", q);
-    if (pendingOnly) params.set("pending", "1");
+    params.set("pending", pendingOnly ? "1" : "0");
     if (p > 1) params.set("page", String(p));
     return `/app/admin-approvals?${params}`;
   }
@@ -583,6 +583,7 @@ export default async function AdminApprovalsPage({
         className="mt-5 flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 sm:mt-6 sm:flex-row sm:flex-wrap sm:items-end"
       >
         <input type="hidden" name="tab" value={tab} readOnly />
+        {!showPendingToggle ? <input type="hidden" name="pending" value={pendingOnly ? "1" : "0"} /> : null}
         <label className="text-sm font-medium sm:min-w-[12rem] sm:flex-1">
           Search
           <input
@@ -598,6 +599,7 @@ export default async function AdminApprovalsPage({
               type="checkbox"
               name="pending"
               value="1"
+              data-unchecked-value="0"
               defaultChecked={pendingOnly}
               className="peer sr-only"
             />
