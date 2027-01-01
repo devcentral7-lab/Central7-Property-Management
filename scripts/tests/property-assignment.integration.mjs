@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-const {PGlite}=await import(pathToFileURL(process.argv[2]).href),db=new PGlite();let checks=0;
+let db,cleanup;
+if(process.argv[2]==='--postgres'){
+  const {default:pg}=await import('pg');const connectionString=process.env.ASSIGNMENT_TEST_DATABASE_URL;
+  assert.ok(connectionString&&['127.0.0.1','localhost'].includes(new URL(connectionString).hostname),'Use an isolated local PostgreSQL instance');
+  const adminDb=new pg.Client({connectionString});await adminDb.connect();const name='assignment_test_'+randomUUID().replaceAll('-','');
+  await adminDb.query(`create database ${name}`);const url=new URL(connectionString);url.pathname='/'+name;
+  const client=new pg.Client({connectionString:url.toString()});await client.connect();
+  db={query:(sql,args)=>client.query(sql,args),exec:sql=>client.query(sql),close:()=>client.end()};
+  cleanup=async()=>{await adminDb.query(`drop database ${name}`);await adminDb.end();};
+}else{const {PGlite}=await import(pathToFileURL(process.argv[2]).href);db=new PGlite();}let checks=0;
 const admin=randomUUID(),owner=randomUUID(),recipient=randomUUID(),other=randomUUID(),inactive=randomUUID(),social=randomUUID(),noPhone=randomUUID();
 const query=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const equal=(a,b)=>{assert.deepEqual(a,b);checks++;};
@@ -11,7 +20,8 @@ const rejects=async(run,re)=>{await assert.rejects(run,re);checks++;};
 const actor=async(id,role='authenticated')=>{await db.exec('reset role;set role '+role);await query("select set_config('test.user',$1,false)",[id||'']);};
 const assign=async(user,version=0,ref='C7-100')=>(await query('select assign_property_user($1,$2,$3) data',[ref,user,version]))[0].data;
 try{
-  await db.exec(`create role authenticated;create role anon;create schema auth;
+  await db.exec(`do $$begin if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated;end if;
+    if not exists(select 1 from pg_roles where rolname='anon') then create role anon;end if;end$$;create schema auth;
     create table profiles(id uuid primary key,display_name text,role text,active boolean,mobile_number text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.user',true),'')::uuid$$;
     create function is_staff() returns boolean language sql stable security definer as $$select exists(select 1 from profiles where id=auth.uid() and active and role in ('Admin','User'))$$;
@@ -24,7 +34,8 @@ try{
     revoke all on function log_audit_event(text,text,text,text,text,text,text,text,jsonb) from public,anon,authenticated;
     alter table properties enable row level security;create policy staff_read on properties for select to authenticated using(is_staff());
     create policy admin_update on properties for update to authenticated using(is_admin()) with check(is_admin());
-    grant usage on schema public,auth to authenticated,anon;grant select,update on properties to authenticated;`);
+    create policy staff_insert on properties for insert to authenticated with check(is_staff() and created_by=auth.uid());
+    grant usage on schema public,auth to authenticated,anon;grant select,insert,update on properties to authenticated;`);
   await query("insert into profiles values($1,'Admin','Admin',true,'0770000001'),($2,'Owner','User',true,'0770000002'),($3,'Assigned','User',true,'0770000003'),($4,'Other','User',true,'0770000004'),($5,'Inactive','User',false,'0770000005'),($6,'Social','Social Media Manager',true,'0770000006'),($7,'No Phone','User',true,null)",[admin,owner,recipient,other,inactive,social,noPhone]);
   await query("insert into properties(ref_no,created_by,created_by_name,contact_name,contact_phone_1) values('C7-100',$1,'Owner','Seller','0779999999'),('C7-101',null,'Owner','Agent','0778888888'),('C7-102',$2,'Other','Owner 2','0777777777')",[owner,other]);
   const tracker=await fs.readFile(new URL('../../supabase/migrations/0080_data_change_requires_saved_edit.sql',import.meta.url),'utf8');
@@ -50,8 +61,19 @@ try{
   await actor(null,'postgres');prop=(await query("select * from properties where ref_no='C7-100'"))[0];equal(prop.assignment_version,3);equal(prop.assigned_by,owner);equal(prop.last_content_change_at,null);
   await actor(admin);await query("update properties set contact_phone_1='0779999998' where ref_no='C7-100'");
   await actor(null,'postgres');equal(Boolean((await query("select last_content_change_at from properties where ref_no='C7-100'"))[0].last_content_change_at),true);
+  // The same database guard validates assignment during the initial insert.
+  await actor(owner);
+  const insert=async(ref,target=null,creator=owner)=>(await query(`insert into properties(ref_no,created_by,created_by_name,contact_name,contact_phone_1,assigned_user_id)
+    values($1,$2,'Owner','Seller','0779999999',$3) returning *`,[ref,creator,target]))[0];
+  let added=await insert('C7-200');equal(added.assigned_user_id,null);equal(added.assignment_version,0);equal(added.assigned_at,null);equal(added.assigned_by,null);
+  added=await insert('C7-201',recipient);equal(added.assigned_user_id,recipient);equal(added.assignment_version,1);equal(added.assigned_by,owner);equal(Boolean(added.assigned_at),true);
+  equal(added.created_by,owner);equal(added.contact_name,'Seller');equal(added.contact_phone_1,'0779999999');
+  for(const target of [inactive,social,randomUUID()])await rejects(()=>insert('C7-202',target),/Choose an active staff member/);
+  await rejects(()=>insert('C7-202',noPhone),/valid profile mobile number/);
+  await rejects(()=>insert('C7-202',recipient,other),/cannot assign|row-level security/);
+  equal((await query("select count(*)::int value from properties where ref_no='C7-202'"))[0].value,0);
   await actor(owner);const users=(await query('select property_assignment_users() data'))[0].data;equal(users.length,5);equal(users.some(row=>row.id===inactive||row.id===social),false);
   for(const blocked of [inactive,social]){await actor(blocked);await rejects(()=>assign(recipient,3),/Not authorized/);await rejects(()=>query('select property_assignment_users()'),/Not authorized/);}
   await actor(null,'anon');await rejects(()=>assign(recipient,3),/permission denied/);await rejects(()=>query('select property_assignment_users()'),/permission denied/);
   console.log(`Property assignment passed ${checks} checks: creator/admin/current-user permissions, stale saves, idempotency, active staff and mobile validation, atomic audit history, preserved creator/owner contact and content-edit prerequisites.`);
-}finally{await db.close();}
+}finally{await db.close();if(cleanup)await cleanup();}

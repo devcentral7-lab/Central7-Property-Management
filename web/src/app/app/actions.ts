@@ -252,6 +252,10 @@ async function saveProperty(formData: FormData) {
   const profile = await requireProfile();
   await validateRequiredPropertyImage(formData);
   if (!isDriveConfigured()) throw new Error("Image uploads are not configured. Please contact an administrator.");
+  const assignedUserId = str(formData.get("assigned_user_id"));
+  if (assignedUserId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(assignedUserId)) {
+    throw new Error("Select a valid assigned user.");
+  }
   const supabase = await createClient();
   const { row, platforms } = await buildPropertyPayload(formData);
 
@@ -275,6 +279,9 @@ async function saveProperty(formData: FormData) {
         ref_seq: ref?.ref_seq as number,
         created_by: profile.id,
         created_by_name: profile.display_name,
+        // The database validates the recipient and sets assignment history metadata
+        // in this same insert, so an invalid assignment cannot leave a saved property.
+        assigned_user_id: assignedUserId || null,
       })
       .select("id, ref_no")
       .single();
@@ -348,6 +355,7 @@ async function saveProperty(formData: FormData) {
       status: row.status,
       do_not_publish: row.do_not_publish,
       platforms,
+      assigned_user_id: assignedUserId || null,
     },
   });
 
