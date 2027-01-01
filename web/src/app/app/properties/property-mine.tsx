@@ -1,6 +1,7 @@
 import { Pager } from "@/components/pager";
 import { PAGE_SIZE } from "@/lib/constants";
 import { loadFormOptions } from "@/lib/form-options";
+import { opportunityChoiceLabel } from "@/lib/opportunity";
 import {
   appendMineFilters,
   applyMineFilters,
@@ -179,7 +180,7 @@ export async function PropertyMinePanel({
               <option value="">All</option>
               {options.opportunityTypes.map((t) => (
                 <option key={t} value={t}>
-                  {t}
+                  {opportunityChoiceLabel(t)}
                 </option>
               ))}
             </select>

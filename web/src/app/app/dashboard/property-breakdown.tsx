@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { PropertyBreakdownRow } from "@/lib/analytics";
+import { propertyBreakdownRangeLabel, type PropertyBreakdownRange, type PropertyBreakdownStatus } from "@/lib/property-breakdown-range";
+import { PropertyBreakdownFilters } from "./property-breakdown-filters";
 
 const COLUMNS = [
   { label: "Apartment", type: "Apartment" },
@@ -12,11 +14,13 @@ const ROWS = [
   { label: "Sale", opportunity: "Sell" },
 ];
 
-export function PropertyBreakdown({ rows = [] }: { rows: PropertyBreakdownRow[] }) {
+export function PropertyBreakdown({ rows = [], range = { from: "", to: "" }, status = "" }: { rows: PropertyBreakdownRow[]; range?: PropertyBreakdownRange; status?: PropertyBreakdownStatus }) {
   return (
+    <>
+    <PropertyBreakdownFilters key={`${range.from}:${range.to}:${status}`} range={range} status={status} />
     <div className="overflow-x-auto rounded-xl border border-[var(--line)]" role="region" aria-label="Property breakdown by opportunity and type" tabIndex={0}>
       <table className="w-full min-w-[32rem] text-sm">
-        <caption className="sr-only">Current property counts by Rent and Sale, across all dates and statuses</caption>
+        <caption className="sr-only">Current property counts by Rent and Sale, {propertyBreakdownRangeLabel(range)}, {status || "all statuses"}</caption>
         <thead>
           <tr className="bg-[var(--bg-accent)] text-[var(--muted)]">
             <th scope="col" className="sticky left-0 z-10 bg-[var(--bg-accent)] px-4 py-3 text-left font-semibold">Listing</th>
@@ -31,7 +35,9 @@ export function PropertyBreakdown({ rows = [] }: { rows: PropertyBreakdownRow[] 
                 const count = rows.filter(item => item.opportunity === row.opportunity && item.type === column.type)
                   .reduce((total, item) => total + item.value, 0);
                 // An explicit empty status means all statuses; a missing status defaults to Active.
-                const params = new URLSearchParams({ opportunity_type: row.opportunity, property_type: column.type, status: "" });
+                const params = new URLSearchParams({ opportunity_type: row.opportunity, property_type: column.type, status });
+                if (range.from) params.set("added_from", range.from);
+                if (range.to) params.set("added_to", range.to);
                 return (
                   <td key={column.type} className="px-4 py-3 text-center">
                     <Link href={`/app/properties?${params}`} aria-label={`${row.label} ${column.label}: ${count.toLocaleString()} properties`}
@@ -46,5 +52,6 @@ export function PropertyBreakdown({ rows = [] }: { rows: PropertyBreakdownRow[] 
         </tbody>
       </table>
     </div>
+    </>
   );
 }

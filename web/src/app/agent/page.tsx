@@ -4,6 +4,7 @@ import { RangeFilter } from "@/components/range-filter";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { PAGE_SIZE } from "@/lib/constants";
 import { loadFormOptions } from "@/lib/form-options";
+import { opportunityChoiceLabel } from "@/lib/opportunity";
 import { createClient } from "@/lib/supabase/server";
 import { bedsBaths, bedsBathsShort } from "@/lib/property-details";
 import { cityLikePattern } from "@/lib/cities";
@@ -182,7 +183,7 @@ export default async function AgentSearchPage({
                 <option value="">All</option>
                 {options.opportunityTypes.map((t) => (
                   <option key={t} value={t}>
-                    {t}
+                    {opportunityChoiceLabel(t)}
                   </option>
                 ))}
               </select>

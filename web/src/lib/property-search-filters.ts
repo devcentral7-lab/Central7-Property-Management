@@ -2,6 +2,7 @@
 
 import { cityLikePattern } from "@/lib/cities";
 import { splitListParam } from "@/lib/list-param";
+import { propertyBreakdownRange } from "@/lib/property-breakdown-range";
 
 export type SearchFilterValues = {
   q: string;
@@ -13,6 +14,8 @@ export type SearchFilterValues = {
   property_subtype: string;
   complex: string;
   added_by: string;
+  added_from: string;
+  added_to: string;
   contact: string;
   contact_type: string;
   phone: string;
@@ -47,6 +50,8 @@ export const SEARCH_FILTER_KEYS = [
   "property_subtype",
   "complex",
   "added_by",
+  "added_from",
+  "added_to",
   "contact",
   "contact_type",
   "phone",
@@ -125,6 +130,8 @@ export function searchFiltersFromParams(sp: Params): SearchFilterValues {
     property_subtype: one(sp.property_subtype),
     complex: one(sp.complex),
     added_by: one(sp.added_by),
+    added_from: one(sp.added_from),
+    added_to: one(sp.added_to),
     contact: one(sp.contact),
     contact_type: one(sp.contact_type),
     phone: one(sp.phone),
@@ -173,6 +180,8 @@ const FILTER_LABELS: Partial<Record<keyof SearchFilterValues, string>> = {
   property_subtype: "Subtype",
   complex: "Complex",
   added_by: "Added by",
+  added_from: "Added from",
+  added_to: "Added to",
   contact: "Contact",
   contact_type: "Contact type",
   phone: "Phone",
@@ -210,6 +219,7 @@ type Filterable = {
   ilike(column: string, pattern: string): Filterable;
   gte(column: string, value: number | string): Filterable;
   lte(column: string, value: number | string): Filterable;
+  lt(column: string, value: string): Filterable;
   in(column: string, values: readonly string[]): Filterable;
   is(column: string, value: null): Filterable;
   not(column: string, operator: string, value: null): Filterable;
@@ -220,6 +230,9 @@ type Filterable = {
 export function applySearchFilters<Q>(query: Q, f: SearchFilterValues): Q {
   // Cast away Supabase's deeply nested builder types (avoids TS2589).
   let q = query as unknown as Filterable;
+  const dates = propertyBreakdownRange(f.added_from, f.added_to);
+  if (dates.from) q = q.gte("created_at", `${dates.from}T00:00:00+05:30`);
+  if (dates.to) q = q.lt("created_at", new Date(Date.parse(`${dates.to}T00:00:00+05:30`) + 86_400_000).toISOString());
   if (f.status) q = q.eq("status", f.status);
   if (f.property_type) q = q.eq("property_type", f.property_type);
   if (f.property_type === "Commercial Property" && f.property_subtype) {

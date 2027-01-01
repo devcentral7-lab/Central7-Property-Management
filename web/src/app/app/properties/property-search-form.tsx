@@ -10,6 +10,7 @@ import { LiveFilterForm, clearFilterGroup } from "@/components/live-filter-form"
 import { searchPropertiesByParagraph } from "@/app/app/properties/search-actions";
 import { COMMERCIAL_SUBTYPES } from "@/lib/constants";
 import type { FormOptions } from "@/lib/form-options";
+import { opportunityChoiceLabel } from "@/lib/opportunity";
 import { SOCIAL_FILTERS } from "@/lib/social-filters";
 import type { SearchFilterValues } from "@/lib/property-search-filters";
 import { searchFiltersFromParams } from "@/lib/property-search-filters";
@@ -51,6 +52,8 @@ export function PropertySearchForm({ options, filters, complexes, creators = [],
     const keys: (keyof SearchFilterValues)[] = [
       "complex",
       "added_by",
+      "added_from",
+      "added_to",
       "contact",
       "phone",
       "view",
@@ -283,7 +286,7 @@ export function PropertySearchForm({ options, filters, complexes, creators = [],
               <option value="">All</option>
               {options.opportunityTypes.map((t) => (
                 <option key={t} value={t}>
-                  {t}
+                  {opportunityChoiceLabel(t)}
                 </option>
               ))}
             </select>
@@ -356,6 +359,14 @@ export function PropertySearchForm({ options, filters, complexes, creators = [],
         {/* Hidden rather than unmounted so a closed section keeps its values, e.g. a currency from quick search. */}
         <div data-filter-group="advanced" hidden={!showAdvanced} className="mt-4 space-y-5 border-t border-[var(--line)] pt-4">
           <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <label className="text-sm font-semibold">
+              Added from
+              <input type="date" name="added_from" defaultValue={filters.added_from} max={filters.added_to || undefined} className={`${inputClass} mt-1`} />
+            </label>
+            <label className="text-sm font-semibold">
+              Added to
+              <input type="date" name="added_to" defaultValue={filters.added_to} min={filters.added_from || undefined} className={`${inputClass} mt-1`} />
+            </label>
             <MultiSelectFilter
               name="complex"
               label="Apartment Complex"

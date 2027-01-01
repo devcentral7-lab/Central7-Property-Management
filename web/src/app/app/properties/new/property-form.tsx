@@ -26,6 +26,7 @@ import { isImageMime } from "@/lib/drive/constants";
 import { getApartmentComplexAmenities } from "@/app/app/properties/complex-actions";
 import { PropertyAgentSearch } from "./property-agent-search";
 import type { PropertyAgentSuggestion } from "@/lib/property-agent";
+import { LISTING_OPPORTUNITY_TYPES, opportunityChoiceLabel } from "@/lib/opportunity";
 
 export type ComplexOption = { id: string; name: string };
 
@@ -618,11 +619,17 @@ function PropertyFormInner({
               </FieldHint>
             </div>
             <Field label="Opportunity" required>
-              <select required {...bind("opportunity_type")}>
+              {mode === "edit" && ["Buy", "Rent Wanted"].includes(values.opportunity_type) && (
+                <input type="hidden" name="opportunity_type" value={values.opportunity_type} />
+              )}
+              <select required {...bind("opportunity_type")} name={mode === "edit" && ["Buy", "Rent Wanted"].includes(values.opportunity_type) ? undefined : "opportunity_type"}>
                 <option value="">Select Opportunity</option>
-                {options.opportunityTypes.map((t) => (
+                {mode === "edit" && ["Buy", "Rent Wanted"].includes(values.opportunity_type) && (
+                  <option value={values.opportunity_type} disabled>{values.opportunity_type} (historical, unchanged)</option>
+                )}
+                {LISTING_OPPORTUNITY_TYPES.map((t) => (
                   <option key={t} value={t}>
-                    {t}
+                    {opportunityChoiceLabel(t)}
                   </option>
                 ))}
               </select>

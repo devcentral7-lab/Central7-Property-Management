@@ -10,6 +10,7 @@ import { logAudit } from "@/lib/audit";
 import { toResult, type ActionResult } from "@/lib/action-result";
 import { loadFormOptions } from "@/lib/form-options";
 import { FURNISHABLE_TYPES } from "@/lib/constants";
+import { allowedListingOpportunity } from "@/lib/opportunity";
 import { loadCities } from "@/lib/cities-server";
 import { matchCities, stripCountryFromCity } from "@/lib/cities";
 import { loadComplexOptions } from "@/lib/complexes-server";
@@ -85,7 +86,7 @@ function str(v: FormDataEntryValue | null): string {
   return String(v ?? "").trim();
 }
 
-async function buildPropertyPayload(formData: FormData) {
+async function buildPropertyPayload(formData: FormData, originalOpportunity?: string) {
   const [options, cities] = await Promise.all([loadFormOptions(), loadCities()]);
   const propertyType = str(formData.get("property_type"));
   const opportunityType = str(formData.get("opportunity_type"));
@@ -101,7 +102,7 @@ async function buildPropertyPayload(formData: FormData) {
   if (!options.contactTypes.includes(contactType)) {
     throw new Error("Invalid contact type");
   }
-  if (!options.opportunityTypes.includes(opportunityType)) {
+  if (!allowedListingOpportunity(opportunityType, originalOpportunity)) {
     throw new Error("Invalid opportunity type");
   }
   if (!options.propertyTypes.includes(propertyType)) {
@@ -378,7 +379,7 @@ async function editProperty(formData: FormData) {
     .single();
   if (findErr || !existing) throw findErr ?? new Error("Property not found");
 
-  const { row, platforms } = await buildPropertyPayload(formData);
+  const { row, platforms } = await buildPropertyPayload(formData, existing.opportunity_type);
   if (!row.do_not_publish && platforms.length === 0) {
     throw new Error("Select at least one platform, or mark Do Not Publish.");
   }
