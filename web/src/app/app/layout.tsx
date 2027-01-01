@@ -80,7 +80,6 @@ export default async function AppLayout({
                 icon: "ikman",
               },
               { href: "/app/activity", label: "Activity Log", icon: "activity" },
-              { href: "/app/work-review", label: "Work Review", icon: "check" },
               { href: "/app/finance", label: "Finance", icon: "finance" },
             ] as SidebarNavItem[])
           : []),

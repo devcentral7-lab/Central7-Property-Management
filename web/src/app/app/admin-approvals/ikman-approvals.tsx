@@ -4,10 +4,11 @@ import { AdminIkmanReviewButtons } from "@/app/app/ikman-republish/item-actions"
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { Pager } from "@/components/pager";
 
-export async function IkmanApprovals({ q, page }: { q: string; page: number }) {
+export async function IkmanApprovals({ q, page, pendingOnly = true }: { q: string; page: number; pendingOnly?: boolean }) {
   const data = await loadIkmanApprovalPage({ q, page });
   function hrefFor(nextPage: number) {
     const params = new URLSearchParams({ tab: "ikman" });
+    params.set("pending", pendingOnly ? "1" : "0");
     if (q) params.set("q", q);
     if (nextPage > 1) params.set("page", String(nextPage));
     return `/app/admin-approvals?${params}`;
@@ -15,6 +16,7 @@ export async function IkmanApprovals({ q, page }: { q: string; page: number }) {
   return <div className="mt-5 space-y-4">
     <LiveFilterForm action="/app/admin-approvals" className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
       <input type="hidden" name="tab" value="ikman" />
+      <input type="hidden" name="pending" value={pendingOnly ? "1" : "0"} />
       <label className="text-sm font-medium">Search<input name="q" defaultValue={q} maxLength={100} placeholder="Property reference, user or notes" className="mt-1 w-full rounded-xl border border-[var(--line)] px-3 py-2" /></label>
     </LiveFilterForm>
     <p className="text-sm text-[var(--muted)]">{data.total} {data.total === 1 ? "request awaiting approval" : "requests awaiting approval"}</p>

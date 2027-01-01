@@ -34,6 +34,13 @@ export function filterFormParams(form: HTMLFormElement): URLSearchParams {
       params.append(key, raw.trim());
     }
   }
+  // Filters that default to enabled need an explicit URL value when switched off.
+  for (const control of Array.from(form.elements)) {
+    if (control instanceof HTMLInputElement && control.type === "checkbox" && control.name &&
+      !control.checked && !control.disabled && control.dataset.uncheckedValue !== undefined) {
+      params.set(control.name, control.dataset.uncheckedValue);
+    }
+  }
   return params;
 }
 

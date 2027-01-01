@@ -30,7 +30,7 @@ const drive=globalThis.auditFixesDrive={files:{
 }};
 process.env.GOOGLE_SERVICE_ACCOUNT_JSON='{}';process.env.PHOTOS_ROOT_FOLDER_ID='root';
 await build({absWorkingDir:web,outfile:path.join(tmp,'test.cjs'),bundle:true,platform:'node',format:'cjs',
-  stdin:{resolveDir:web,contents:`export * from './src/lib/drive/photos';export {creatorFilter} from './src/lib/property-ownership';export {opportunityLabel,opportunityChoiceLabel,allowedListingOpportunity} from './src/lib/opportunity';export {loadFormOptions} from './src/lib/form-options';export {OPPORTUNITY_TYPES} from './src/lib/constants';export {reviewLegacyWork} from './src/app/app/work-review/actions';`},
+  stdin:{resolveDir:web,contents:`export * from './src/lib/drive/photos';export {creatorFilter} from './src/lib/property-ownership';export {opportunityLabel,opportunityChoiceLabel,allowedListingOpportunity} from './src/lib/opportunity';export {loadFormOptions} from './src/lib/form-options';export {OPPORTUNITY_TYPES} from './src/lib/constants';`},
   plugins:[{name:'services',setup(b){
     b.onResolve({filter:/^(googleapis|@\/lib\/supabase\/admin|@\/lib\/supabase\/server|@\/lib\/auth|@\/lib\/lookup-cache|next\/cache)$/},a=>({path:a.path,namespace:'fake'}));
     b.onLoad({filter:/.*/,namespace:'fake'},({path:p})=>({contents:p==='googleapis'?`export const google={auth:{GoogleAuth:class{}},drive:()=>globalThis.auditFixesDrive};`:
@@ -60,10 +60,4 @@ eq(api.allowedListingOpportunity('Buy','Buy'),true);
 eq(api.opportunityLabel('Buy'),'Wanted to buy');eq(api.opportunityLabel('Rent Wanted'),'Wanted to rent');
 eq(api.creatorFilter('11111111-1111-4111-8111-111111111111','Legacy Name'),'created_by.eq.11111111-1111-4111-8111-111111111111,and(created_by.is.null,created_by_name.eq."Legacy Name")');
 eq(api.creatorFilter(null,'Old "Name", X'),'and(created_by.is.null,created_by_name.eq."Old \\"Name\\", X")'.replaceAll('\\\\','\\'));
-const form=new FormData();form.set('id','11111111-1111-4111-8111-111111111111');form.set('action','route');form.set('note','Confirmed client instructions');form.append('platform','Facebook');
-for(const role of ['User','Social Media Manager']){state.role=role;eq((await api.reviewLegacyWork(form)).ok,false);}
-state.role='Admin';state.rpcError={message:'Select the platforms confirmed for this request'};
-eq((await api.reviewLegacyWork(form)).error,state.rpcError.message);state.rpcError=null;
-eq((await api.reviewLegacyWork(form)).ok,true);eq(state.paths.length,5);
-eq(state.calls.filter(c=>c.name==='review_legacy_work').at(-1).args.p_platforms,['Facebook']);
-console.log(`Audit remediation web tests passed ${checks} checks: ownership filters, historical labels, all-folder reads, pagination, exclusions, membership and admin review actions.`);
+console.log(`Audit remediation web tests passed ${checks} checks: ownership filters, historical labels, all-folder reads, pagination, exclusions and membership.`);
