@@ -10,6 +10,24 @@ import {createAdminClient} from "@/lib/supabase/admin";
 import {documentService} from "@/lib/voucher-documents";
 import {getDriveClient} from "@/lib/drive/photos";
 
+export async function updatePaymentVoucher(id: string, input: unknown, revision: number): Promise<{ok:true;id:string}|{ok:false;error:string}> {
+  try {
+    await requireVoucherAdmin();
+    if (!UUID_RE.test(id) || !Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid voucher update");
+    const payload = parseVoucherInput(input);
+    const client = await createClient();
+    const {data,error} = await client.rpc("finance_update_payment_voucher", {p_id:id,p_data:payload,p_expected_revision:revision});
+    if (error) throw new Error(error.message);
+    if (!data || !UUID_RE.test(String(data))) throw new Error("Could not update the payment voucher");
+    revalidatePath("/app/finance/payment-vouchers");
+    revalidatePath(`/app/finance/payment-vouchers/${id}`);
+    revalidatePath(`/app/finance/payment-vouchers/${id}/edit`);
+    return {ok:true,id:String(data)};
+  } catch (error) {
+    return {ok:false,error:error instanceof Error ? error.message : "Could not update the payment voucher"};
+  }
+}
+
 export async function savePaymentVoucher(input: unknown, requestKey: string): Promise<{ok:true;id:string}|{ok:false;error:string}> {
   try {
     const profile = await requireVoucherAdmin();

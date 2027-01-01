@@ -35,6 +35,14 @@ reset();equal(await api.savePaymentVoucher({...input,prepared_by_name:'FORGED',p
 reset();equal((await api.savePaymentVoucher(input,'bad-key')).ok,false);equal(state.calls.length,0);equal(state.reads,0);
 reset();equal((await api.savePaymentVoucher({...input,amount:'0'},key)).ok,false);equal(state.calls.length,0);
 reset();state.error='Unavailable';equal((await api.savePaymentVoucher(input,key)).ok,false);equal(state.paths,[]);
+for(const role of ['User','Social Media Manager']){reset(role);equal((await api.updatePaymentVoucher(id,input,0)).ok,false);equal(state.calls.length,0);equal(state.reads,0);}
+reset();state.profile=null;equal((await api.updatePaymentVoucher(id,input,0)).ok,false);equal(state.calls.length,0);
+reset();equal(await api.updatePaymentVoucher(id,{...input,prepared_by_name:'FORGED',voucher_no:'FORGED'},2),{ok:true,id});
+equal(state.calls.length,1);equal(state.calls[0].name,'finance_update_payment_voucher');equal(state.calls[0].args.p_id,id);equal(state.calls[0].args.p_expected_revision,2);equal(state.calls[0].args.p_data.amount,'12345.67');equal(state.calls[0].args.p_data.prepared_by_name,undefined);equal(state.calls[0].args.p_data.voucher_no,undefined);equal(state.reads,0);
+equal(state.paths,['/app/finance/payment-vouchers',`/app/finance/payment-vouchers/${id}`,`/app/finance/payment-vouchers/${id}/edit`]);
+for(const [target,revision] of [['bad',0],[id,-1],[id,1.2]]){reset();equal((await api.updatePaymentVoucher(target,input,revision)).ok,false);equal(state.calls.length,0);}
+reset();equal((await api.updatePaymentVoucher(id,{...input,amount:'0'},0)).ok,false);equal(state.calls.length,0);
+reset();state.error='This voucher was changed by another admin. Reload it before saving';equal((await api.updatePaymentVoucher(id,input,0)).error,state.error);equal(state.paths,[]);
 reset();await api.loadPaymentVouchers('x'.repeat(200),99999);equal(state.calls,[{name:'finance_payment_vouchers',args:{p_query:'x'.repeat(100),p_page:10000}}]);equal(await api.loadPaymentVoucher('invalid'),null);equal(state.calls.length,1);
 equal(api.formatVoucherAmount(12345.67),'LKR 12,345.67');assert.throws(()=>api.parseVoucherInput({...input,voucher_date:'2026-02-30'}),/valid voucher date/);checks++;
 const request=new Request('https://example.test/download'),params={params:Promise.resolve({id})};

@@ -26,11 +26,12 @@ export default async function PaymentVouchersPage({ searchParams }: { searchPara
     <p className="text-sm text-[var(--muted)]">{data.total} voucher{data.total === 1 ? "" : "s"} · 25 per page</p>
     <div className="overflow-x-auto rounded-2xl border border-[var(--line)] bg-white">
       <table className="w-full text-left text-sm">
-        <thead className="bg-[var(--bg-accent)]"><tr>{["Voucher", "Date", "Payee", "Method", "Amount", "Prepared by"].map(label => <th key={label} className="whitespace-nowrap px-4 py-3">{label}</th>)}</tr></thead>
+        <thead className="bg-[var(--bg-accent)]"><tr>{["Voucher", "Date", "Payee", "Method", "Amount", "Prepared by", "Actions"].map(label => <th key={label} className="whitespace-nowrap px-4 py-3">{label}</th>)}</tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.id} className="border-t border-[var(--line)]">
           <td className="px-4 py-4"><Link href={`/app/finance/payment-vouchers/${row.id}`} className="whitespace-nowrap font-semibold text-[var(--brand)] hover:underline">{row.voucher_no}</Link></td>
           <td className="whitespace-nowrap px-4 py-4">{formatDate(row.voucher_date)}</td><td className="px-4 py-4">{row.payee_name}</td><td className="whitespace-nowrap px-4 py-4">{row.payment_method}</td>
           <td className="whitespace-nowrap px-4 py-4 tabular-nums">{formatVoucherAmount(row.amount)}</td><td className="px-4 py-4">{row.prepared_by_name}</td>
+          <td className="px-4 py-4"><Link href={`/app/finance/payment-vouchers/${row.id}/edit`} className="font-semibold text-[var(--brand)] hover:underline" aria-label={`Edit ${row.voucher_no}`}>Edit</Link></td>
         </tr>)}</tbody>
       </table>
       {data.rows.length ? null : <p className="p-6 text-center text-sm text-[var(--muted)]">{q ? "No matching vouchers." : "No payment vouchers prepared yet."}</p>}
