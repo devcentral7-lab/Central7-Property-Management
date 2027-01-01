@@ -1,7 +1,7 @@
 export const VOUCHER_METHODS = ["Cash", "Cheque", "Bank transfer"] as const;
 export const VOUCHER_DOCUMENTS = ["Invoice / bill", "Receipt", "Agreement", "Approval email", "Other"] as const;
 export type VoucherInput = { voucher_date: string; payee_name: string; contact_number: string; invoice_bill_no: string; payment_method: string; payment_reference: string; amount: string; particulars: string; supporting_documents: string[]; other_documents: string };
-export type PaymentVoucher = Omit<VoucherInput, "amount"> & { id: string; voucher_no: string; amount: number; prepared_by: string | null; prepared_by_name: string; prepared_at: string; prepared_on: string; signature_data: string };
+export type PaymentVoucher = Omit<VoucherInput, "amount"> & { id: string; voucher_no: string; amount: number; prepared_by: string | null; prepared_by_name: string; prepared_at: string; prepared_on: string; signature_data: string; revision?: number; updated_at?: string | null; updated_by_name?: string | null };
 export type VoucherListRow = Pick<PaymentVoucher,"id"|"voucher_no"|"voucher_date"|"payee_name"|"payment_method"|"amount"|"prepared_by_name"|"prepared_at">;
 export function formatVoucherAmount(amount: number) {
   return `LKR ${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

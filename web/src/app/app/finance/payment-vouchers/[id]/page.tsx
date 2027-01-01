@@ -16,7 +16,8 @@ export default async function PaymentVoucherPage({ params }: { params: Promise<{
   const documents=await listVoucherDocuments(id);
   return <div className="mx-auto max-w-5xl space-y-5">
     <FinanceHeader title={voucher.voucher_no} back={{ href: "/app/finance/payment-vouchers", label: "Voucher history" }} subtitle="Payment voucher"
-      actions={<><Link href="/app/finance/payment-vouchers/new" className={secondaryButton}>New Payment Voucher</Link><a href={`/api/finance/payment-vouchers/${voucher.id}/download`} className={primaryButton}>Download PDF</a></>} />
+      actions={<><Link href={`/app/finance/payment-vouchers/${voucher.id}/edit`} className={secondaryButton}>Edit Voucher</Link><Link href="/app/finance/payment-vouchers/new" className={secondaryButton}>New Payment Voucher</Link><a href={`/api/finance/payment-vouchers/${voucher.id}/download`} className={primaryButton}>Download PDF</a></>} />
+    {voucher.updated_at ? <p className="text-sm text-[var(--muted)]">Last edited by {voucher.updated_by_name} · {new Date(voucher.updated_at).toLocaleString("en-GB", { timeZone: "Asia/Colombo" })}</p> : null}
     <VoucherPreview voucher={voucher} />
     <SavedVoucherDocuments voucherId={voucher.id} documents={documents}/>
   </div>;

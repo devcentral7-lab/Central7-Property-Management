@@ -3,8 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-const {PGlite}=await import(pathToFileURL(process.argv[2]).href);
-const db=new PGlite();let checks=0;
+let db,cleanup;
+if(process.argv[2]==='--postgres'){
+ const {default:pg}=await import('pg');const connectionString=process.env.VOUCHER_TEST_DATABASE_URL;
+ assert.ok(connectionString&&['127.0.0.1','localhost'].includes(new URL(connectionString).hostname),'Use an isolated local PostgreSQL instance');
+ const adminDb=new pg.Client({connectionString});await adminDb.connect();const name='voucher_test_'+randomUUID().replaceAll('-','');
+ await adminDb.query(`create database ${name}`);const url=new URL(connectionString);url.pathname='/'+name;
+ const client=new pg.Client({connectionString:url.toString()});await client.connect();
+ db={query:(sql,args)=>client.query(sql,args),exec:sql=>client.query(sql),close:()=>client.end()};
+ cleanup=async()=>{await adminDb.query(`drop database ${name}`);await adminDb.end();};
+}else{const {PGlite}=await import(pathToFileURL(process.argv[2]).href);db=new PGlite();}let checks=0;
 const admin=randomUUID(),user=randomUUID(),social=randomUUID(),disabled=randomUUID();
 const rows=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const equal=(a,b)=>{assert.deepEqual(a,b);checks++;};
@@ -16,7 +24,9 @@ const get=async(id)=>(await rows('select finance_get_payment_voucher($1) data',[
 const list=async(q='',page=1)=>(await rows('select finance_payment_vouchers($1,$2) data',[q,page]))[0].data;
 let asset;
 try{
- await db.exec(`create role authenticated;create role anon;create role service_role;create schema auth;create schema finance;
+ await db.exec(`do $$declare r text;begin foreach r in array array['authenticated','anon','service_role'] loop
+   if not exists(select 1 from pg_roles where rolname=r) then execute format('create role %I',r);end if;end loop;end$$;
+ create schema auth;create schema finance;
  create table profiles(id uuid primary key,display_name text,role text,active boolean);
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.user',true),'')::uuid$$;
  create function is_admin() returns boolean language sql stable security definer as $$select exists(select 1 from profiles where id=auth.uid() and active and role='Admin')$$;
@@ -25,6 +35,7 @@ try{
  await db.exec(await fs.readFile(new URL('../../supabase/migrations/0022_audit_log.sql',import.meta.url),'utf8'));
  await rows("insert into profiles values($1,'Real Admin','Admin',true),($2,'Normal User','User',true),($3,'Social','Social Media Manager',true),($4,'Disabled','Admin',false)",[admin,user,social,disabled]);
  await db.exec(await fs.readFile(new URL('../../supabase/migrations/0097_payment_vouchers.sql',import.meta.url),'utf8'));
+ await db.exec(await fs.readFile(new URL('../../supabase/migrations/0116_edit_payment_vouchers.sql',import.meta.url),'utf8'));
  const signature='data:image/png;base64,'+(await fs.readFile(new URL('../../web/public/signature.png',import.meta.url))).toString('base64');
  await actor(null,'service_role');asset=(await rows('select finance_register_voucher_signature($1) id',[signature]))[0].id;
  equal((await rows('select finance_register_voucher_signature($1) id',[signature]))[0].id,asset);
@@ -48,5 +59,23 @@ try{
  for(let i=0;i<27;i++)await create({...input,payee_name:'Paged '+i});
  const first=await list(),second=await list('',2),last=await list('',999);equal(first.total,30);equal(first.rows.length,25);equal(second.rows.length,5);equal(last.page,2);equal((await list('',-1)).page,1);equal(first.rows.some(a=>second.rows.some(b=>a.id===b.id)),false);equal(new Set([...first.rows,...second.rows].map(row=>row.voucher_no)).size,30);
  await actor(null,'postgres');await rows("update profiles set display_name='Renamed Admin' where id=$1",[admin]);await actor(admin);equal((await get(id)).prepared_by_name,'Real Admin');equal(await get(randomUUID()),null);
- console.log(`Payment voucher database passed ${checks} checks: admin permissions, authoritative identity/date/signature, cents, validation, retry idempotency, audit, immutable history and bounded search/pagination.`);
-}finally{await db.close();}
+ const update=async(data,version=0,target=id)=>(await rows('select finance_update_payment_voucher($1,$2,$3) id',[target,data,version]))[0].id;
+ const original=await get(id),edited={...input,payee_name:'Corrected Payee',amount:'450000.25',voucher_date:'2027-01-01',prepared_by_name:'FORGED',voucher_no:'FORGED',signature_asset_id:secondAsset};
+ equal(await update(edited),id);let changed=await get(id);
+ equal(changed.payee_name,'Corrected Payee');equal(changed.amount,450000.25);equal(changed.voucher_date,'2027-01-01');equal(changed.revision,1);equal(changed.updated_by_name,'Renamed Admin');
+ for(const key of ['voucher_no','prepared_by','prepared_by_name','prepared_at','prepared_on','signature_data','signature_asset_id'])equal(changed[key],original[key]);
+ equal(await update(edited),id);equal((await get(id)).revision,1);
+ await rejects(()=>update({...edited,amount:'200'},0),/changed by another admin/);
+ equal((await get(id)).amount,450000.25);
+ for(const [patch,pattern] of [[{amount:'0'},/greater than zero/],[{amount:'1.001'},/decimal/],[{voucher_date:'2027-02-30'},/date/],[{payee_name:''},/Payee/],[{payment_reference:''},/reference/],[{supporting_documents:['Unknown']},/supporting documents/],[{supporting_documents:['Other']},/Describe/]])await rejects(()=>update({...edited,...patch},1),pattern);
+ await rejects(()=>update(edited,-1),/Invalid voucher update/);await rejects(()=>update(edited,1,randomUUID()),/not found/);
+ for(const blocked of [user,social,disabled]){await actor(blocked);await rejects(()=>update(edited,1),/Only Admin/);}
+ await actor(null,'anon');await rejects(()=>update(edited,1),/permission denied/);
+ await actor(null,'postgres');
+ const edits=await rows("select actor_name,details from audit_log where action='payment_voucher_updated'");equal(edits.length,1);equal(edits[0].actor_name,'Renamed Admin');equal(edits[0].details.before.amount,12345.67);equal(edits[0].details.after.amount,450000.25);
+ const sequence=(await rows('select last_value::text,is_called from finance.payment_voucher_number_seq'))[0];
+ await rows("update finance.payment_vouchers set archived_at=clock_timestamp(),archive_reason='Requested removal' where id=$1",[id]);
+ await actor(admin);equal(await get(id),null);equal((await list()).total,29);equal((await list(original.voucher_no)).total,0);await rejects(()=>update(edited,1),/not found/);
+ await actor(null,'postgres');equal((await rows('select last_value::text,is_called from finance.payment_voucher_number_seq'))[0],sequence);equal((await rows('select count(*)::int n from finance.payment_vouchers'))[0].n,30);
+ console.log(`Payment voucher database passed ${checks} checks: admin permissions, editable fields, preserved preparation/number/signature, stale saves, validation, audit history and reversible removal without renumbering.`);
+}finally{await db.close();if(cleanup)await cleanup();}
