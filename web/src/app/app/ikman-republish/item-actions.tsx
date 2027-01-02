@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   decideIkmanItem,
   forceReaskIkmanItem,
@@ -9,9 +8,10 @@ import {
   reviewIkmanItem,
 } from "@/app/app/ikman-republish/actions";
 import { IKMAN_DECISIONS, type IkmanDecision } from "@/lib/ikman-republish";
+import type { IkmanAdPerformance } from "@/lib/ikman-performance";
+import { IkmanPerformanceEditor } from "./performance-editor";
 
 export function OwnerDecideButtons({ id }: { id: string }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -23,7 +23,6 @@ export function OwnerDecideButtons({ id }: { id: string }) {
     startTransition(async () => {
       const res = await decideIkmanItem(id, decision, note);
       if (!res.ok) setError(res.error);
-      else router.refresh();
     });
   }
 
@@ -57,8 +56,12 @@ export function OwnerDecideButtons({ id }: { id: string }) {
   );
 }
 
-export function AdminIkmanReviewButtons({ id }: { id: string }) {
-  const router = useRouter();
+export function AdminIkmanReviewButtons({ id, performance }: { id: string; performance?: IkmanAdPerformance }) {
+  if (performance) return <IkmanPerformanceEditor key={`${id}:${performance.revision}:${performance.completed_count}`} initial={performance} itemId={id} />;
+  return <ReviewButtons id={id} />;
+}
+
+function ReviewButtons({ id }: { id: string }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -67,7 +70,6 @@ export function AdminIkmanReviewButtons({ id }: { id: string }) {
     startTransition(async () => {
       const result = await reviewIkmanItem(id, approve, note);
       if (!result.ok) setError(result.error);
-      else router.refresh();
     });
   }
   return <div className="space-y-2" data-row-ignore>
@@ -81,7 +83,6 @@ export function AdminIkmanReviewButtons({ id }: { id: string }) {
 }
 
 export function MarkRepublishedButton({ ids }: { ids: string[] }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -95,7 +96,6 @@ export function MarkRepublishedButton({ ids }: { ids: string[] }) {
           startTransition(async () => {
             const res = await markIkmanRepublished(ids);
             if (!res.ok) setError(res.error);
-            else router.refresh();
           });
         }}
         className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-deep)] disabled:opacity-60"
@@ -158,7 +158,6 @@ export function ReadyQueueActions({ items }: { items: { id: string; ref_no: stri
 }
 
 export function ForceReaskButton({ id }: { id: string }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -172,7 +171,6 @@ export function ForceReaskButton({ id }: { id: string }) {
           startTransition(async () => {
             const res = await forceReaskIkmanItem(id);
             if (!res.ok) setError(res.error);
-            else router.refresh();
           });
         }}
         className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs font-semibold hover:bg-[var(--bg-accent)] disabled:opacity-60"

@@ -1,11 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { markIkmanQueueRepublished } from "./ikman-actions";
 
 export function IkmanQueueCompleteButton({ id }: { id: string }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return <div className="space-y-2" data-row-ignore>
@@ -14,7 +12,6 @@ export function IkmanQueueCompleteButton({ id }: { id: string }) {
       startTransition(async () => {
         const result = await markIkmanQueueRepublished(id);
         if (!result.ok) setError(result.error);
-        else router.refresh();
       });
     }}>{pending ? "Saving…" : "Mark republished"}</button>
     {error ? <p role="alert" className="max-w-sm text-sm text-[var(--danger)]">{error}</p> : null}

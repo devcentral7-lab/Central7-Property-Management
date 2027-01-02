@@ -268,12 +268,16 @@ export async function resolvePhotoRef(
   fileId: string,
   imagesOnly = true,
 ): Promise<string | null> {
+  return (await resolvePhotoAccess(fileId, imagesOnly))?.refNo ?? null;
+}
+
+export async function resolvePhotoAccess(fileId: string, imagesOnly = true): Promise<{ refNo: string; metadata: drive_v3.Schema$File } | null> {
   if (!isDriveConfigured()) return null;
   const drive = await getDriveClient();
   const root = photosRootId();
   const meta = await drive.files.get({
     fileId,
-    fields: "id, mimeType, parents, trashed",
+    fields: "id, name, mimeType, parents, trashed, modifiedTime, md5Checksum, size",
     supportsAllDrives: true,
   });
   if (meta.data.trashed) return null;
@@ -291,15 +295,16 @@ export async function resolvePhotoRef(
   if (!parentParents.includes(root)) return null;
   const name = (parent.data.name || "").toUpperCase();
   if ((await hiddenMediaIds(name)).has(fileId)) return null;
-  return name || null;
+  return name ? { refNo: name, metadata: meta.data } : null;
 }
 
 export async function downloadPhoto(
   fileId: string,
   imagesOnly = true,
+  verifiedMetadata?: drive_v3.Schema$File,
 ): Promise<{ buffer: Buffer; mimeType: string; name: string }> {
   const drive = await getDriveClient();
-  const meta = await drive.files.get({
+  const meta = verifiedMetadata ? { data: verifiedMetadata } : await drive.files.get({
     fileId,
     fields: "id, name, mimeType, trashed",
     supportsAllDrives: true,

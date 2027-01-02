@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { IkmanApprovals } from "./ikman-approvals";
 import { AdminIkmanReviewButtons } from "@/app/app/ikman-republish/item-actions";
+import { loadIkmanPerformance } from "@/app/app/ikman-republish/performance-actions";
+import type { IkmanAdPerformance } from "@/lib/ikman-performance";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import {
@@ -40,6 +42,7 @@ type FeedRow = {
   queue_status?: SocialQueueStatus;
   queue_platforms?: string[];
   ikman_id?: string;
+  ikman_performance?: IkmanAdPerformance;
   data_change?: {
     id: string;
     resolved_at: string | null;
@@ -187,7 +190,7 @@ function RequestSummary({ e }: { e: FeedRow }) {
 }
 
 function MobileReview({ e }: { e: FeedRow }) {
-  if (e.ikman_id) return <AdminIkmanReviewButtons id={e.ikman_id} />;
+  if (e.ikman_id) return <AdminIkmanReviewButtons id={e.ikman_id} performance={e.ikman_performance} />;
   if (e.queue_id && e.queue_status) {
     return (
       <div className="space-y-2" data-row-ignore>
@@ -323,9 +326,11 @@ export default async function AdminApprovalsPage({
     </>
   ) : "No approvals waiting.";
   const page = pageFromParam(sp.page);
+  const supabase = await createClient();
+  const badgePromise = supabase.rpc("admin_approval_counts");
   if (tab === "ikman") return <div>
     <h1 className="font-display text-2xl font-semibold sm:text-3xl">Admin Approvals</h1>
-    <ApprovalTabs tab={tab} q={q} pendingOnly={pendingOnly} badgeByTab={{}} />
+    <ApprovalTabs tab={tab} q={q} pendingOnly={pendingOnly} badgeByTab={(await badgePromise).data ?? {}} />
     <IkmanApprovals q={q} page={page} pendingOnly={pendingOnly} />
   </div>;
 
@@ -333,7 +338,6 @@ export default async function AdminApprovalsPage({
   const to = from + PAGE_SIZE - 1;
   const term = q.replace(/[%_,()"\\]/g, " ").trim();
   const like = (cols: string[]) => cols.map((c) => `${c}.ilike.%${term}%`).join(",");
-  const supabase = await createClient();
   const actionsForTab = tabActions(tab);
 
   const pendingSocial = (actions?: string[] | null) => {
@@ -351,19 +355,6 @@ export default async function AdminApprovalsPage({
     else if (actions && actions.length > 1) query = query.in("approved_action", actions);
     if (term) query = query.or(like(["ref_no", "approved_action"]));
     return query.order("updated_at", { ascending: false, nullsFirst: false });
-  };
-
-  const countPendingSocial = (actions?: string[] | null) => {
-    let query = supabase
-      .from("social_media_queue")
-      .select("id", { count: "exact", head: true })
-      .is("approved_at", null)
-      .is("completed_at", null)
-      .not("approved_action", "in", "(Drop,Lost,Closed)")
-      .neq("requested_platforms", "{}");
-    if (actions?.length === 1) query = query.eq("approved_action", actions[0]);
-    else if (actions && actions.length > 1) query = query.in("approved_action", actions);
-    return query;
   };
 
   const dataChanges = () => {
@@ -415,17 +406,9 @@ export default async function AdminApprovalsPage({
     return { error: s.error?.message ?? null, total: s.count ?? 0, social: s.data ?? [] };
   }
 
-  const [loaded, ...badgeHeads] = await Promise.all([
+  const [loaded, badges] = await Promise.all([
     loadTab(),
-    ...SOCIAL_TABS.map((t) => countPendingSocial(t.actions)),
-    countPendingSocial(),
-    supabase
-      .from("property_status_events")
-      .select("id", { count: "exact", head: true })
-      .eq("action", "Data Change")
-      .is("archived_at", null)
-      .is("resolved_at", null),
-    supabase.from("ikman_republish_items").select("id", { count: "exact", head: true }).eq("status", "approved_by_owner"),
+    badgePromise,
   ]);
 
   if (loaded.error) {
@@ -434,23 +417,18 @@ export default async function AdminApprovalsPage({
 
   const socialRows = loaded.social ?? [];
   const dataChangeRows = loaded.dataChange ?? [];
-  const badgeByTab: Record<string, number> = {};
-  SOCIAL_TABS.forEach((t, i) => {
-    badgeByTab[t.id] = badgeHeads[i]?.count ?? 0;
-  });
-  const pendingSocialTotal = badgeHeads[SOCIAL_TABS.length]?.count ?? 0;
-  const openDataChanges = badgeHeads[SOCIAL_TABS.length + 1]?.count ?? 0;
-  badgeByTab.ikman = badgeHeads[SOCIAL_TABS.length + 2]?.count ?? 0;
-  badgeByTab.data_change = openDataChanges;
-  badgeByTab.all = pendingSocialTotal + openDataChanges + badgeByTab.ikman;
+  if (badges.error) throw new Error(badges.error.message);
+  const badgeByTab: Record<string, number> = badges.data ?? {};
   const total = loaded.total;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const feed: FeedRow[] = [];
+  const ikmanPerformance = new Map((await loadIkmanPerformance((loaded.ikman ?? []).map(row => row.ref_no))).map(row => [row.ref_no, row]));
   for (const row of loaded.ikman ?? []) {
     const property = Array.isArray(row.property) ? row.property[0] : row.property;
     feed.push({
       id: `ikman-${row.id}`, ikman_id: row.id,
+      ikman_performance: ikmanPerformance.get(row.ref_no),
       occurred_at: row.owner_decided_at || row.created_at,
       category: "ikman", action: "awaiting_approval", intent: "Ikman.lk Republish",
       actor_name: row.owner_decided_by_name || row.owner_name, actor_kind: "staff",
@@ -729,7 +707,7 @@ export default async function AdminApprovalsPage({
                         <span className="text-xs text-[var(--muted)]">{e.ikman_id ? "Ikman.lk" : "—"}</span>
                       </td>
                       <td className="px-5 py-4" data-row-ignore>
-                        {e.ikman_id ? <AdminIkmanReviewButtons id={e.ikman_id} /> : e.data_change ? (
+                        {e.ikman_id ? <AdminIkmanReviewButtons id={e.ikman_id} performance={e.ikman_performance} /> : e.data_change ? (
                           <DataChangeActions
                             id={e.data_change.id}
                             resolvedAt={e.data_change.resolved_at}

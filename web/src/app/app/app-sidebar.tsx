@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { isCrmWorkspacePath } from "@/lib/workspace-navigation";
 import { usePendingNavigation } from "./navigation-pending";
@@ -256,6 +256,13 @@ function NavPanel({
   searchParams: URLSearchParams;
   collapsed?: boolean;
 }) {
+  const router = useRouter();
+  const prefetched = useRef(new Set<string>());
+  function warm(href: string) {
+    if (prefetched.current.has(href)) return;
+    prefetched.current.add(href);
+    router.prefetch(href);
+  }
   return (
     <>
       <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -266,6 +273,8 @@ function NavPanel({
               key={`${item.href}-${item.label}`}
               href={item.href}
               prefetch={false}
+              onPointerEnter={() => warm(item.href)}
+              onFocus={() => warm(item.href)}
               title={collapsed ? item.label : undefined}
               aria-current={active ? "page" : undefined}
               aria-label={collapsed ? item.label : undefined}

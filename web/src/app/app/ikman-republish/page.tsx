@@ -5,12 +5,14 @@ import { PropertyLink } from "@/app/app/properties/property-modal";
 import { IkmanImportForm } from "@/app/app/ikman-republish/import-form";
 import { HistorySourceTabs } from "./history-source-tabs";
 import { SpreadsheetHistory } from "./spreadsheet-history";
+import { IkmanPerformanceHistory } from "./performance-history";
 import {
   OwnerDecideButtons,
 } from "@/app/app/ikman-republish/item-actions";
 import {
   listIkmanItems,
   loadIkmanHistory,
+  loadIkmanHistoryCounts,
   loadIkmanQueueCounts,
   type IkmanAuditEvent,
   type IkmanBatchRow,
@@ -55,6 +57,8 @@ function auditActionLabel(action: string) {
       return "Marked republished";
     case "ikman_republish_force_reask":
       return "Force re-ask";
+    case "ikman_ad_figures_updated":
+      return "Ad figures updated";
     default:
       return action.replace(/_/g, " ");
   }
@@ -121,24 +125,25 @@ export default async function IkmanRepublishPage({
   const historyPage = pageFromParam(sp.page);
   const eventsPage = pageFromParam(sp.eventsPage);
   const spreadsheet = one(sp.source) === "spreadsheet";
+  const showDetails = one(sp.details) === "1" || !!one(sp.eventsPage) || !!one(sp.page);
 
   const [pendingAll, counts, history] = await Promise.all([
     tab === "pending" ? listIkmanItems("pending_owner") : Promise.resolve([]),
-    loadIkmanQueueCounts(),
+    tab === "history" && !spreadsheet ? Promise.resolve({ pending: 0 }) : loadIkmanQueueCounts(),
     tab === "history" && !spreadsheet
-      ? loadIkmanHistory({
+      ? showDetails ? loadIkmanHistory({
           q: historyQ,
           status: historyStatus,
           page: historyPage,
           eventsPage,
           pageSize: HISTORY_PAGE_SIZE,
-        })
+        }) : loadIkmanHistoryCounts().then(statusCounts => ({ items: [], batches: [], events: [], total: 0, eventsTotal: 0, statusCounts }))
       : Promise.resolve(null),
   ]);
 
   const badge = {
     import: null as number | null,
-    pending: counts.pending,
+    pending: history?.statusCounts.pending_owner ?? counts.pending,
     history: history
       ? Object.values(history.statusCounts).reduce((a, b) => a + b, 0)
       : null,
@@ -203,6 +208,8 @@ export default async function IkmanRepublishPage({
             status={historyStatus}
             page={historyPage}
             eventsPage={eventsPage}
+            reportPage={pageFromParam(sp.reportPage)}
+            showDetails={showDetails}
           />
         ) : null}
       </div>
@@ -221,6 +228,8 @@ function HistoryPanel({
   status,
   page,
   eventsPage,
+  reportPage,
+  showDetails,
 }: {
   items: IkmanListItem[];
   batches: IkmanBatchRow[];
@@ -232,6 +241,8 @@ function HistoryPanel({
   status: string;
   page: number;
   eventsPage: number;
+  reportPage: number;
+  showDetails: boolean;
 }) {
   const totalAll = Object.values(statusCounts).reduce((a, b) => a + b, 0);
   const itemsPages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
@@ -244,6 +255,7 @@ function HistoryPanel({
     q?: string;
   }) {
     const params = new URLSearchParams({ tab: "history" });
+    if (showDetails) params.set("details", "1");
     const nextQ = opts.q ?? q;
     const nextStatus = opts.status ?? status;
     const nextPage = opts.page ?? page;
@@ -272,12 +284,13 @@ function HistoryPanel({
 
       <LiveFilterForm action="/app/ikman-republish" className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="tab" value="history" />
+        {showDetails ? <input type="hidden" name="details" value="1" /> : null}
         <label className="block min-w-[12rem] flex-1 text-xs font-semibold text-[var(--muted)]">
           Search
           <input
             name="q"
             defaultValue={q}
-            placeholder="Ref, owner, note, admin…"
+            placeholder="Ref, agent, property or notes…"
             className="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2 text-sm text-[var(--ink)]"
           />
         </label>
@@ -299,6 +312,10 @@ function HistoryPanel({
         </label>
       </LiveFilterForm>
 
+      <IkmanPerformanceHistory q={q} status={status} page={reportPage} />
+
+      {!showDetails ? <Link href={`${historyHref({})}&details=1`} className="inline-block text-sm font-semibold text-[var(--brand)]">Open request history and action log</Link> : <details open className="space-y-6">
+        <summary className="cursor-pointer text-sm font-semibold">Request history and action log</summary>
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-[var(--ink)]">
           Action log
@@ -489,6 +506,7 @@ function HistoryPanel({
           </p>
         )}
       </section>
+      </details>}
     </div>
   );
 }

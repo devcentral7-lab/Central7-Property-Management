@@ -14,10 +14,12 @@ const ROWS = [
   { label: "Sale", opportunity: "Sell" },
 ];
 
-export function PropertyBreakdown({ rows = [], range = { from: "", to: "" }, status = "" }: { rows: PropertyBreakdownRow[]; range?: PropertyBreakdownRange; status?: PropertyBreakdownStatus }) {
+export function PropertyBreakdown({ rows = [], range = { from: "", to: "" }, status = "", currentYear, firstYear }: {
+  rows: PropertyBreakdownRow[]; range?: PropertyBreakdownRange; status?: PropertyBreakdownStatus; currentYear?: number; firstYear?: number;
+}) {
   return (
     <>
-    <PropertyBreakdownFilters key={`${range.from}:${range.to}:${status}`} range={range} status={status} />
+    <PropertyBreakdownFilters key={`${range.from}:${range.to}:${status}`} range={range} status={status} currentYear={currentYear} firstYear={firstYear} />
     <div className="overflow-x-auto rounded-xl border border-[var(--line)]" role="region" aria-label="Property breakdown by opportunity and type" tabIndex={0}>
       <table className="w-full min-w-[32rem] text-sm">
         <caption className="sr-only">Current property counts by Rent and Sale, {propertyBreakdownRangeLabel(range)}, {status || "all statuses"}</caption>

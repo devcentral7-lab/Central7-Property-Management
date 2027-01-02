@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
+import path from "node:path";
 
 const nextConfig: NextConfig = {
+  outputFileTracingRoot: path.resolve(process.cwd(), ".."),
   experimental: {
     // Photo uploads go one file per request; Vercel rejects bodies over 4.5 MB.
     serverActions: { bodySizeLimit: "4.5mb" },

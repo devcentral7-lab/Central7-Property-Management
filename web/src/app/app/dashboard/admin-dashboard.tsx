@@ -21,7 +21,7 @@ import {
   HBarChart,
   StackedBarChart,
   TrendChart,
-} from "@/app/app/dashboard/charts";
+} from "@/app/app/dashboard/lazy-charts";
 import {
   DashboardTabs,
   type DashboardView,
@@ -776,15 +776,29 @@ function ChartPanel({
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
+export function CompanySalesSection({ sales }: { sales: { figures: SalesFigures | null; error: string | null; period: PerformancePeriod; years: number[] } }) {
+  return <Section title="Overall Performance" subtitle="Company sales credited to agents" icon="wallet" defaultOpen>
+    <div className="@container">
+      <PerformanceFilters period={sales.period} years={sales.years} paramPrefix="sales_" />
+      {sales.figures ? <SalesFiguresView figures={sales.figures} period={sales.period} valueLabel="Company overall sales" quartersLabel="Company quarterly sales" /> : <p className="mt-5 rounded-xl bg-[var(--bg)] px-4 py-3 text-sm text-[var(--muted)]">{sales.error}</p>}
+    </div>
+    <div className="mt-4 text-right"><Link href={`/app/finance?${new URLSearchParams({ from: sales.period.from, to: sales.period.to })}`} className="text-sm font-semibold text-[var(--brand)] hover:underline">Open Finance →</Link></div>
+  </Section>;
+}
+
 export function AdminDashboard({
   data,
   view = "stats",
   sales,
   agentSales,
+  salesContent,
+  agentSalesContent,
 }: {
   data: AdminAnalytics;
   view?: DashboardView;
   agentSales?: { rows: AgentSales[] | null; error: string | null };
+  salesContent?: ReactNode;
+  agentSalesContent?: ReactNode;
   sales?: {
     figures: SalesFigures | null;
     error: string | null;
@@ -799,38 +813,9 @@ export function AdminDashboard({
     + ov.ikman_pending_approval + ov.data_change_pending_approval;
   const agentMax = Math.max(...data.byAgent.map((a) => a.total), 0);
 
-  const salesSection = sales ? (
-    <Section
-      title="Overall Performance"
-      subtitle="Company sales credited to agents"
-      icon="wallet"
-      defaultOpen
-    >
-      <div className="@container">
-        <PerformanceFilters period={sales.period} years={sales.years} paramPrefix="sales_" />
-        {sales.figures ? (
-          <SalesFiguresView
-            figures={sales.figures}
-            period={sales.period}
-            valueLabel="Company overall sales"
-            quartersLabel="Company quarterly sales"
-          />
-        ) : (
-          <p className="mt-5 rounded-xl bg-[var(--bg)] px-4 py-3 text-sm text-[var(--muted)]">{sales.error}</p>
-        )}
-      </div>
-      <div className="mt-4 text-right">
-        <Link
-          href={`/app/finance?${new URLSearchParams({ from: sales.period.from, to: sales.period.to })}`}
-          className="text-sm font-semibold text-[var(--brand)] hover:underline"
-        >
-          Open Finance →
-        </Link>
-      </div>
-    </Section>
-  ) : null;
+  const salesSection = sales ? <CompanySalesSection sales={sales} /> : null;
 
-  const stats = (
+  const stats = view === "stats" ? (
     <div className="space-y-4 sm:space-y-5">
       <Section
         title="Company Overview"
@@ -918,15 +903,15 @@ export function AdminDashboard({
       </Section>
 
       <Section title="Sales by Agent" subtitle={`${period} · Revenue credited in Finance`} icon="wallet" defaultOpen>
-        {agentSales?.rows ? (
+        {agentSalesContent ?? (agentSales?.rows ? (
           <AgentSalesCards rows={agentSales.rows} />
         ) : (
           <p role="alert" className="text-sm text-[var(--muted)]">{agentSales?.error ?? "Could not load agent sales right now."}</p>
-        )}
+        ))}
       </Section>
 
-      <Section title="Property Breakdown" subtitle="Current inventory · filter by property added date and status" icon="table" defaultOpen>
-        <PropertyBreakdown rows={data.propertyBreakdown} range={data.propertyBreakdownRange} status={data.propertyBreakdownStatus} />
+      <Section title="Property Breakdown" subtitle="Current inventory · filter by property added month, year and status" icon="table" defaultOpen>
+        <PropertyBreakdown rows={data.propertyBreakdown} range={data.propertyBreakdownRange} status={data.propertyBreakdownStatus} currentYear={data.currentYear} firstYear={data.firstYear} />
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -948,7 +933,7 @@ export function AdminDashboard({
 
       <DetailSections data={data} />
     </div>
-  );
+  ) : null;
 
   const statusNames = data.byStatus.map((s) => s.name);
   const statusColors = data.byStatus.map((s, i) => statusColor(s.name, i));
@@ -986,7 +971,7 @@ export function AdminDashboard({
     { name: `Posted (${period.toLowerCase()})`, value: ov.published_by_social },
   ];
 
-  const visuals = (
+  const visuals = view === "visuals" ? (
     <div className="space-y-4 sm:space-y-5">
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartPanel title="Status Mix" subtitle="Current inventory · hover a slice or row">
@@ -1072,7 +1057,7 @@ export function AdminDashboard({
         </ChartPanel>
       </div>
     </div>
-  );
+  ) : null;
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -1097,7 +1082,7 @@ export function AdminDashboard({
 
       <RefSearch />
 
-      {salesSection}
+      {salesContent ?? salesSection}
 
       <DashboardTabs initialView={view} stats={stats} visuals={visuals} />
     </div>

@@ -78,7 +78,7 @@ export async function searchPropertiesByParagraph(
     };
   }
   if (text.length < 12) {
-    return { ok: false, error: "Paste a longer property description, or a list of C7 reference numbers." };
+    return { ok: false, error: "Paste a longer property description, or reference numbers such as 11354 or C7-11354." };
   }
   if (!isGeminiConfigured()) {
     return { ok: false, error: "Gemini API key is not configured." };
@@ -89,7 +89,7 @@ export async function searchPropertiesByParagraph(
     const extracted = paragraphFieldsToFilters(fields);
     const filters = includeAdvanced ? extracted : quickSearchFilters(extracted);
     if (!Object.keys(filters).length) {
-      return { ok: false, error: "No filter details found. Include a city, property type, opportunity, furnishing, price, or paste C7 reference numbers." };
+      return { ok: false, error: "No filter details found. Include a city, property type, opportunity, furnishing, price, or paste reference numbers such as 11354 or C7-11354." };
     }
     return { ok: true, filters };
   } catch (error) {

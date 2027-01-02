@@ -13,6 +13,7 @@ import {
   type IkmanPreviewRow,
 } from "@/lib/ikman-republish";
 import { createClient } from "@/lib/supabase/server";
+import { validateIkmanPerformance, type IkmanPerformanceInput } from "@/lib/ikman-performance";
 
 type PropertyRow = {
   id: string;
@@ -313,13 +314,14 @@ export async function decideIkmanItem(
   });
 }
 
-export async function reviewIkmanItem(itemId: string, approve: boolean, note?: string): Promise<ActionResult> {
+export async function reviewIkmanItem(itemId: string, approve: boolean, note?: string, figures?: IkmanPerformanceInput): Promise<ActionResult> {
   return toResult(async () => {
     await requireAdmin();
     if (typeof approve !== "boolean") throw new Error("Choose approve or decline.");
     const supabase = await createClient();
-    const { error } = await supabase.rpc("review_ikman_request", {
+    const { error } = await supabase.rpc(figures ? "review_ikman_request_with_performance" : "review_ikman_request", {
       p_item_id: itemId, p_approve: approve, p_note: note?.trim() || null,
+      ...(figures ? validateIkmanPerformance(figures) : {}),
     });
     if (error) throw new Error(error.message);
     revalidateIkman();
@@ -568,6 +570,7 @@ function mapListItem(row: {
 }
 
 const IKMAN_AUDIT_ACTIONS = [
+  "ikman_ad_figures_updated",
   "ikman_republish_batch",
   "ikman_republish_approved",
   "ikman_republish_declined",
@@ -631,15 +634,7 @@ export async function loadIkmanHistory(opts: {
     );
   }
 
-  const countQueries = IKMAN_ITEM_STATUSES.map((s) =>
-    supabase
-      .from("ikman_republish_items")
-      .select("id", { count: "exact", head: true })
-      .eq("status", s)
-      .then((r) => [s, r.count ?? 0] as const),
-  );
-
-  const [itemsRes, batchesRes, eventsRes, ...statusPairs] = await Promise.all([
+  const [itemsRes, batchesRes, eventsRes, statusResult] = await Promise.all([
     itemsQuery,
     supabase
       .from("ikman_republish_batches")
@@ -649,14 +644,15 @@ export async function loadIkmanHistory(opts: {
       .order("created_at", { ascending: false })
       .limit(50),
     eventsQuery,
-    ...countQueries,
+    supabase.rpc("ikman_history_status_counts"),
   ]);
 
   if (itemsRes.error) throw new Error(itemsRes.error.message);
   if (batchesRes.error) throw new Error(batchesRes.error.message);
   if (eventsRes.error) throw new Error(eventsRes.error.message);
 
-  const statusCounts = Object.fromEntries(statusPairs) as Record<IkmanItemStatus, number>;
+  if (statusResult.error) throw new Error(statusResult.error.message);
+  const statusCounts = statusResult.data as Record<IkmanItemStatus, number>;
 
   return {
     items: (itemsRes.data ?? []).map(mapListItem),
@@ -666,6 +662,14 @@ export async function loadIkmanHistory(opts: {
     eventsTotal: eventsRes.count ?? 0,
     statusCounts,
   };
+}
+
+export async function loadIkmanHistoryCounts(): Promise<Record<IkmanItemStatus, number>> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("ikman_history_status_counts");
+  if (error) throw new Error(error.message || "Could not load history counts.");
+  return data as Record<IkmanItemStatus, number>;
 }
 
 export async function countIkmanQueues(): Promise<{

@@ -80,12 +80,19 @@ export const SEARCH_FILTER_KEYS = [
 const REF_RE = /\bC7-?(\d+)\b/gi;
 const MAX_REFS = 300;
 
-/** Unique C7-##### refs from a paste (one per line, commas, or mixed text). */
+/** Bare numbers are refs only when the entire input is a reference list. */
+function referenceListTokens(raw: string): string[] | null {
+  const tokens = raw.trim().split(/[\s,;|/·]+/).filter(Boolean);
+  return tokens.length && tokens.every(token => /^(?:C7-?)?\d+$/i.test(token)) ? tokens : null;
+}
+
+/** Unique normalized refs; accepts bare numbers in reference-only input. */
 export function extractPropertyRefNos(raw: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const match of raw.matchAll(REF_RE)) {
-    const ref = `C7-${match[1]}`;
+  const candidates = referenceListTokens(raw) ?? [...raw.matchAll(REF_RE)].map(match => match[1]);
+  for (const candidate of candidates) {
+    const ref = `C7-${candidate.replace(/^C7-?/i, "")}`;
     if (seen.has(ref)) continue;
     seen.add(ref);
     out.push(ref);
@@ -97,6 +104,7 @@ export function extractPropertyRefNos(raw: string): string[] {
 /** True when the paste is mainly a list of refs (not a full listing description). */
 export function looksLikeRefList(raw: string, refs: string[]): boolean {
   if (!refs.length) return false;
+  if (referenceListTokens(raw)) return true;
   if (refs.length >= 2) return true;
   const remainder = raw
     .replace(REF_RE, " ")

@@ -65,8 +65,6 @@ export type ComplexListing = {
 
 type Result = { ok: true } | { ok: false; error: string };
 
-const PAGE = 1000;
-
 const COMPLEX_SELECT = [
   "id",
   "name",
@@ -238,24 +236,12 @@ export async function listComplexes(): Promise<ComplexListItem[]> {
   const admin = await createClient();
   const [complexes, links] = await Promise.all([
     admin.from("apartment_complexes").select(COMPLEX_SELECT).order("name"),
-    (async () => {
-      const ids: string[] = [];
-      for (let from = 0; ; from += PAGE) {
-        const { data, error } = await admin
-          .from("properties")
-          .select("apartment_complex_id")
-          .not("apartment_complex_id", "is", null)
-          .order("id")
-          .range(from, from + PAGE - 1);
-        if (error) throw error;
-        ids.push(...(data ?? []).map((r) => r.apartment_complex_id as string));
-        if (!data || data.length < PAGE) return ids;
-      }
-    })(),
+    admin.rpc("complex_listing_counts"),
   ]);
   if (complexes.error) throw complexes.error;
+  if (links.error) throw links.error;
   const counts = new Map<string, number>();
-  for (const id of links) counts.set(id, (counts.get(id) ?? 0) + 1);
+  for (const row of (links.data ?? []) as { apartment_complex_id: string; listing_count: number }[]) counts.set(row.apartment_complex_id, Number(row.listing_count));
   const rows = (complexes.data ?? []) as unknown as Omit<ComplexListItem, "listing_count">[];
   return rows.map((c) => ({
     ...c,

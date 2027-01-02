@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 const root=fileURLToPath(new URL('../../',import.meta.url)),out=await fs.mkdtemp(path.join(os.tmpdir(),'central7-ikman-actions-')),bundle=path.join(out,'actions.cjs');
 await build({absWorkingDir:path.join(root,'web'),outfile:bundle,bundle:true,platform:'node',format:'cjs',
-  stdin:{contents:"export * from './src/app/app/ikman-republish/actions';export * from './src/app/app/social-queue/ikman-actions';export * from './src/app/app/ikman-republish/spreadsheet-actions';",resolveDir:path.join(root,'web')},
+  stdin:{contents:"export * from './src/app/app/ikman-republish/actions';export * from './src/app/app/social-queue/ikman-actions';export * from './src/app/app/ikman-republish/spreadsheet-actions';export * from './src/app/app/ikman-republish/performance-actions';",resolveDir:path.join(root,'web')},
   plugins:[{name:'synthetic-services',setup(builder){
     builder.onResolve({filter:/^(next\/(navigation|cache)|@\/lib\/(auth|audit|supabase\/server))$/},({path:source})=>({path:source,namespace:'mock'}));
     builder.onLoad({filter:/.*/,namespace:'mock'},({path:source})=>({contents:
@@ -22,7 +22,7 @@ const api=createRequire(import.meta.url)(bundle);let state,checks=0;
 const equal=(a,b)=>{assert.deepEqual(a,b);checks++;};
 function reset(role='User',extra={}){state=globalThis.ikmanState={profile:{id:'owner',display_name:'Owner',role},calls:[],queries:[],writes:[],paths:[],properties:[],items:[],...extra};}
 globalThis.ikmanDatabase={
-  async rpc(name,args){state.calls.push({name,args});return {data:name==='complete_ikman_requests'?2:{rows:[],counts:{},total:0,page:1},error:state.error?{message:state.error}:null};},
+  async rpc(name,args){state.calls.push({name,args});return {data:name==='complete_ikman_requests'?2:name==='ikman_ad_performance_for_refs'?[]:{rows:[],counts:{},total:0,page:1},error:state.error?{message:state.error}:null};},
   from(table){const filters=[];let op='read',payload,select;const query={
     select(value){select=value;return query;},eq(k,v){filters.push(['eq',k,v]);return query;},in(k,v){filters.push(['in',k,v]);return query;},order(k,v){filters.push(['order',k,v]);return query;},or(v){filters.push(['or',v]);return query;},range(a,b){filters.push(['range',a,b]);return query;},limit(n){filters.push(['limit',n]);return query;},
     update(value){op='update';payload=value;return query;},insert(value){op='insert';payload=value;return query;},
@@ -60,4 +60,17 @@ reset('User',{queueAllowed:true});equal((await api.markIkmanQueueRepublished('re
 reset('Admin');await api.loadIkmanSpreadsheetHistory({q:'C7-100',decision:'Drop',staff:'Staff',match:'unmatched',page:2});equal(state.calls,[{name:'ikman_spreadsheet_history_page',args:{p_query:'C7-100',p_decision:'Drop',p_staff:'Staff',p_match:'unmatched',p_page:2}}]);equal(state.queries,[]);
 reset('User');await assert.rejects(()=>api.loadIkmanSpreadsheetHistory({q:'',decision:'',staff:'',match:'',page:1}),/Admin only/);checks++;equal(state.calls.length,0);
 reset('Social Media Manager');equal((await api.decideIkmanItem('request-1','Drop')).ok,false);equal(state.calls.length,0);
+const figures={views:100,leads:0,published:4,revision:2,completed:1};
+reset('Admin');equal((await api.reviewIkmanItem('request-1',true,' Save and approve ',figures)).ok,true);
+equal(state.calls,[{name:'review_ikman_request_with_performance',args:{p_item_id:'request-1',p_approve:true,p_note:'Save and approve',p_views:100,p_leads:0,p_published:4,p_revision:2,p_completed:1}}]);
+reset('Admin');equal((await api.saveIkmanPerformance('C7-100',figures)).ok,true);equal(state.calls[0].name,'save_ikman_ad_performance');equal(state.paths.includes('/app/ikman-republish'),true);
+for(const invalid of [{views:-1},{leads:1.5},{published:0},{views:Infinity},{revision:-1}]){
+  reset('Admin');equal((await api.saveIkmanPerformance('C7-100',{...figures,...invalid})).ok,false);equal(state.calls.length,0);
+}
+for(const role of ['User','Social Media Manager']){
+  reset(role);equal((await api.saveIkmanPerformance('C7-100',figures)).ok,false);equal(state.calls.length,0);
+}
+reset('Admin',{error:'Ad figures have changed'});equal((await api.reviewIkmanItem('request-1',true,'',figures)).ok,false);equal(state.paths,[]);
+reset('Admin');await api.loadIkmanPerformance(Array.from({length:110},(_,i)=>'C7-'+i));equal(state.calls.map(c=>c.args.p_refs.length),[50,50,10]);
+reset('Admin');await api.loadIkmanPerformancePage({q:'x'.repeat(200),page:-1});equal(state.calls,[{name:'ikman_ad_performance_page',args:{p_query:'x'.repeat(100),p_status:'',p_page:1}}]);
 console.log(`Ikman server actions passed: ${checks} checks (assignment, routing, roles, RPC errors, revalidation, open-cycle detection and bounded reads).`);
