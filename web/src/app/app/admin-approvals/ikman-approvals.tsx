@@ -3,9 +3,11 @@ import { loadIkmanApprovalPage } from "@/app/app/ikman-republish/actions";
 import { AdminIkmanReviewButtons } from "@/app/app/ikman-republish/item-actions";
 import { LiveFilterForm } from "@/components/live-filter-form";
 import { Pager } from "@/components/pager";
+import { loadIkmanPerformance } from "@/app/app/ikman-republish/performance-actions";
 
 export async function IkmanApprovals({ q, page, pendingOnly = true }: { q: string; page: number; pendingOnly?: boolean }) {
   const data = await loadIkmanApprovalPage({ q, page });
+  const performance = new Map((await loadIkmanPerformance(data.rows.map(row => row.ref_no))).map(row => [row.ref_no, row]));
   function hrefFor(nextPage: number) {
     const params = new URLSearchParams({ tab: "ikman" });
     params.set("pending", pendingOnly ? "1" : "0");
@@ -31,7 +33,7 @@ export async function IkmanApprovals({ q, page, pendingOnly = true }: { q: strin
             {row.owner_note ? <p className="whitespace-pre-wrap text-sm">{row.owner_note}</p> : null}
             <p className="text-xs text-[var(--muted)]">{new Date(row.owner_decided_at || row.created_at).toLocaleString("en-GB", { timeZone: "Asia/Colombo" })}</p>
           </div>
-          <div className="w-full sm:w-72 sm:shrink-0"><AdminIkmanReviewButtons id={row.id} /></div>
+          <div className="w-full sm:max-w-xl sm:flex-1"><AdminIkmanReviewButtons id={row.id} performance={performance.get(row.ref_no)} /></div>
         </li>;
       })}
     </ul>

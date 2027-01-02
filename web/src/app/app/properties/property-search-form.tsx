@@ -163,7 +163,7 @@ export function PropertySearchForm({ options, filters, complexes, creators = [],
           value={paragraphValue}
           onChange={(e) => changeParagraph(e.target.value)}
           rows={3}
-          placeholder="Describe what you need, or paste C7 refs one per line (C7-7983, C7-7990, …)."
+          placeholder="Describe what you need, or paste reference numbers (11354 or C7-11354), one per line."
           disabled={pending}
           className={`${inputClass} mt-2`}
         />

@@ -24,7 +24,7 @@ await build({absWorkingDir:path.join(root,'web'),outfile:path.join(out,'app.js')
  plugins:[{name:'synthetic-navigation',setup(builder){
   builder.onResolve({filter:/^(next\/(navigation|link|image)|\.\/navigation-pending)$/},({path:source})=>({path:source,namespace:'mock'}));
   builder.onLoad({filter:/.*/,namespace:'mock'},({path:source})=>({loader:'jsx',resolveDir:path.join(root,'web'),contents:
-   source==='next/navigation'?"export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useRouter=()=>({push:href=>window.navigate(href)});":
+   source==='next/navigation'?"export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useRouter=()=>({prefetch:()=>{},push:href=>window.navigate(href)});":
    source==='next/link'?"import React from 'react';export default function Link({href,children,prefetch,...props}){return <a href={href} {...props} onClick={event=>{if(!event.ctrlKey&&!event.metaKey){event.preventDefault();window.navigate(href);}}}>{children}</a>;}":
    source==='next/image'?"import React from 'react';export default function Image({priority,...props}){return <img {...props}/>;}":
    'export const usePendingNavigation=()=>null;'}));

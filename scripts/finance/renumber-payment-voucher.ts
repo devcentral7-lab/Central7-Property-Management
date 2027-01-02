@@ -8,7 +8,7 @@ async function main() {
   loadEnvFile();loadEnvFile('.env.local');
   const argument=(name:string)=>process.argv.find(value=>value.startsWith(`--${name}=`))?.slice(name.length+3).toUpperCase();
   const from=argument('from'),to=argument('to'),apply=process.argv.includes('--apply');
-  if(!from||!to||![from,to].every(value=>/^PV-\d{4}-\d{6,}$/.test(value))||from===to)throw new Error('Supply distinct --from=PV-YYYY-NNNNNN and --to=PV-YYYY-NNNNNN');
+  if(!from||!to||![from,to].every(value=>/^PV-\d{4}-\d{3,}$/.test(value))||from===to)throw new Error('Supply distinct --from=PV-YYYY-NNN and --to=PV-YYYY-NNN');
   verifyProjects(env('LEGACY_SUPABASE_URL'),env('SUPABASE_URL'),env('DATABASE_URL'));
   const db=new pg.Client({connectionString:env('DATABASE_URL'),ssl:{rejectUnauthorized:false},connectionTimeoutMillis:15000});
   await db.connect();

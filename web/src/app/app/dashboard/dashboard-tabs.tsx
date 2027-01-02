@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 export type DashboardView = "stats" | "visuals";
 
@@ -18,15 +20,8 @@ export function DashboardTabs({
   stats: ReactNode;
   visuals: ReactNode;
 }) {
-  const [view, setView] = useState<DashboardView>(initialView);
-
-  function select(next: DashboardView) {
-    setView(next);
-    const url = new URL(window.location.href);
-    if (next === "stats") url.searchParams.delete("view");
-    else url.searchParams.set("view", next);
-    window.history.replaceState(null, "", url);
-  }
+  const view = initialView;
+  const searchParams = useSearchParams();
 
   return (
     <div>
@@ -38,14 +33,15 @@ export function DashboardTabs({
         {TABS.map((t) => {
           const active = t.id === view;
           return (
-            <button
+            <Link
               key={t.id}
-              type="button"
               role="tab"
               id={`dashboard-tab-${t.id}`}
               aria-selected={active}
               aria-controls={`dashboard-panel-${t.id}`}
-              onClick={() => select(t.id)}
+              href={(() => { const params = new URLSearchParams(searchParams.toString()); if (t.id === "stats") params.delete("view"); else params.set("view", t.id); return `/app?${params}`; })()}
+              scroll={false}
+              prefetch={false}
               className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
                 active
                   ? "bg-[var(--brand)] text-white"
@@ -53,12 +49,12 @@ export function DashboardTabs({
               }`}
             >
               {t.label}
-            </button>
+            </Link>
           );
         })}
       </div>
 
-      {TABS.map((t) => (
+      {TABS.filter(t => t.id === view).map((t) => (
         <div
           key={t.id}
           role="tabpanel"

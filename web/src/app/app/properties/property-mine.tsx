@@ -59,11 +59,13 @@ export async function PropertyMinePanel({
   const filtered = hasMineFilters(filters);
 
   const supabase = await createClient();
-  const { data: owner, error: ownerError } = await supabase.from("profiles").select("id").eq("display_name", target).maybeSingle();
-  if (ownerError) throw new Error("Could not load the listing owner");
-  const [options, { data, count, error }] = await Promise.all([
+  const [{ data: owner, error: ownerError }, options, staffResult] = await Promise.all([
+    supabase.from("profiles").select("id").eq("display_name", target).maybeSingle(),
     loadFormOptions(),
-    applyMineFilters(
+    isAdmin ? supabase.from("profiles").select("display_name").order("display_name") : Promise.resolve({ data: [] }),
+  ]);
+  if (ownerError) throw new Error("Could not load the listing owner");
+  const { data, count, error } = await applyMineFilters(
       supabase
         .from("property_list_cards")
         .select("*", { count: "exact" })
@@ -71,8 +73,7 @@ export async function PropertyMinePanel({
       filters,
     )
       .order("created_at", { ascending: false })
-      .range(from, to),
-  ]);
+      .range(from, to);
 
   if (error) {
     return <p className="text-[var(--danger)]">{error.message}</p>;
@@ -80,10 +81,7 @@ export async function PropertyMinePanel({
 
   let staffNames: string[] = [];
   if (isAdmin) {
-    const { data: staff } = await supabase
-      .from("profiles")
-      .select("display_name")
-      .order("display_name");
+    const staff = staffResult.data;
     staffNames = [
       ...new Set([
         ...(staff ?? []).map((s) => s.display_name as string).filter(Boolean),
@@ -226,6 +224,13 @@ export async function PropertyMinePanel({
               defaultValue={filters.bedrooms_min}
               className={`${inputClass} mt-1`}
             />
+          </label>
+          <label className="text-sm font-semibold">
+            Contact Type
+            <select name="contact_type" defaultValue={filters.contact_type} className={`${inputClass} mt-1`}>
+              <option value="">All Contact Types</option>
+              {options.contactTypes.map(type => <option key={type} value={type}>{type}</option>)}
+            </select>
           </label>
           <div className="col-span-2 grid grid-cols-1 xl:col-span-4">
             <RangeFilter

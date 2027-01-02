@@ -39,10 +39,10 @@ await build({ absWorkingDir:web, outfile:path.join(out,'app.js'), bundle:true, p
       details:{yearLabel:'2026',monthLabel:'December 2026',monthlyByAgent:matrix,dailyByAgent:matrix,statusColumns:[],typeRows:[],statusByType:{},cities:[],doNotPublish:[],socialDaily:[],socialUnit:'day'}};
     const rows=[{id:'a',name:'Jeyandran',total:1250000,sale:1000000,rental:250000,other:0,invoices:3},{id:'b',name:'Sherden',total:750000,sale:500000,rental:200000,other:50000,invoices:2}];
     const params=new URLSearchParams(location.search);
-    createRoot(document.getElementById('root')).render(<AdminDashboard data={data} agentSales={params.has('error')?{rows:null,error:'Could not load agent sales right now.'}:{rows:params.has('empty')?[]:rows,error:null}}/>);
+    createRoot(document.getElementById('root')).render(<AdminDashboard data={data} view={params.get('view')==='visuals'?'visuals':'stats'} agentSales={params.has('error')?{rows:null,error:'Could not load agent sales right now.'}:{rows:params.has('empty')?[]:rows,error:null}}/>);
   `},
   plugins:[{name:'browser-services',setup(builder){
-    builder.onResolve({filter:/^(next\/(link|navigation)|@\/app\/app\/(properties\/property-modal|dashboard\/(charts|period-select|ref-search|performance-filters|sales-figures)))$/},({path:source})=>({path:source==='next/link'?'link':source==='next/navigation'?'navigation':source.endsWith('/charts')?'charts':source.endsWith('/period-select')?'period':source.endsWith('/ref-search')?'ref':source.endsWith('/performance-filters')?'filters':source.endsWith('/sales-figures')?'figures':'property',namespace:'mock'}));
+    builder.onResolve({filter:/^(next\/(link|navigation)|@\/app\/app\/(properties\/property-modal|dashboard\/(charts|lazy-charts|period-select|ref-search|performance-filters|sales-figures)))$/},({path:source})=>({path:source==='next/link'?'link':source==='next/navigation'?'navigation':(source.endsWith('/charts')||source.endsWith('/lazy-charts'))?'charts':source.endsWith('/period-select')?'period':source.endsWith('/ref-search')?'ref':source.endsWith('/performance-filters')?'filters':source.endsWith('/sales-figures')?'figures':'property',namespace:'mock'}));
     builder.onLoad({filter:/.*/,namespace:'mock'},({path:name})=>({contents:mocks[name],loader:'jsx',resolveDir:web}));
   }}]});
 const styles = await webRequire('postcss')([webRequire('@tailwindcss/postcss')()]).process(await fs.readFile(path.join(web,'src/app/globals.css'),'utf8'),{from:path.join(web,'src/app/globals.css')});
@@ -80,16 +80,25 @@ try {
   assert.match(await first.textContent(),/Sale.*LKR 1,000,000/);assert.match(await first.textContent(),/Rental.*LKR 250,000/);
   assert.equal(await section.getByRole('article').count(),2);
   const breakdown=page.locator('details').filter({has:page.locator('summary').getByText('Property Breakdown',{exact:true})});
-  await breakdown.getByLabel('Property added from',{exact:true}).fill('2026-01-01');
-  await breakdown.getByLabel('Property added to',{exact:true}).fill('2026-12-31');
+  const month=breakdown.getByLabel('Property added month',{exact:true}),year=breakdown.getByLabel('Property added year',{exact:true});
+  assert.equal(await breakdown.locator('input[type="date"]').count(),0);
+  assert.equal(await month.inputValue(),'');assert.equal(await year.inputValue(),'');
+  assert.equal(await month.locator('option').count(),13);
+  await month.selectOption('2');assert.equal(await year.inputValue(),'2026');
+  await year.selectOption('2024');
   assert.deepEqual(await breakdown.getByLabel('Property breakdown status',{exact:true}).locator('option').allTextContents(),['All statuses','Active','Closed','Drop','Hold']);
   await breakdown.getByLabel('Property breakdown status',{exact:true}).selectOption('Hold');
   await breakdown.getByRole('button',{name:'Apply',exact:true}).click();
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_from'),'2024-02-01');
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_to'),'2024-02-29');
+  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_status'),'Hold');
+  await month.selectOption('');await year.selectOption('2026');
+  await breakdown.getByRole('button',{name:'Apply',exact:true}).click();
   assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_from'),'2026-01-01');
   assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_to'),'2026-12-31');
-  assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.get('breakdown_status'),'Hold');
+  await month.selectOption('12');await year.selectOption('');assert.equal(await month.inputValue(),'');
   await breakdown.getByRole('button',{name:'Clear',exact:true}).click();
-  assert.equal(await breakdown.getByLabel('Property added from',{exact:true}).inputValue(),'');
+  assert.equal(await month.inputValue(),'');assert.equal(await year.inputValue(),'');
   assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.has('breakdown_from'),false);
   assert.equal(new URL(await page.evaluate(()=>window.lastNavigation),base).searchParams.has('breakdown_status'),false);
   assert.equal(await breakdown.getByLabel('Property breakdown status',{exact:true}).inputValue(),'');
@@ -120,7 +129,8 @@ try {
   await page.goto(base+'?empty');await section.getByText('No sales recorded in Finance for this period.',{exact:true}).waitFor();assert.equal(await section.getByRole('article').count(),0);
   await page.goto(base+'?error');await section.getByRole('alert').getByText('Could not load agent sales right now.',{exact:true}).waitFor();assert.equal(await section.getByText('No sales recorded in Finance for this period.',{exact:true}).count(),0);
   await page.goto(base+'?inventory-empty');assert.deepEqual(await breakdown.locator('tbody td').allTextContents(),Array(8).fill('0'));
+  await page.goto(base+'?view=visuals');assert.equal(await page.getByRole('tabpanel').count(),1);assert.equal(await page.getByText('Property Breakdown',{exact:true}).count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Admin dashboard browser passed: property Rent/Sale matrix, all 8 counts and matching all-status property links, sticky mobile row labels, zero inventory, four approval and seven platform queue cards, sales figures, folding and error states.');
+  console.log('Admin dashboard browser passed: month/year property filters, leap-year and full-year bounds, clear and status filters, property Rent/Sale matrix, all 8 counts and matching all-status property links, sticky mobile row labels, zero inventory, four approval and seven platform queue cards, sales figures, folding and error states.');
   console.log('Synthetic screenshots: '+out);
 } finally {await browser.close();server.close();}

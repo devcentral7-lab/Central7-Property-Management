@@ -96,6 +96,20 @@ try{
       b.onLoad({filter:/.*/,namespace:'mock'},({path:p})=>({contents:p.endsWith('/server')?'export const createClient=async()=>globalThis.propertyBreakdownDatabase;':p.endsWith('/form-options')?"export const loadFormOptions=async()=>({statuses:['Active','Lost'],propertyTypes:['Apartment','House','Land','Commercial Property']});":"export const loadLookupSnapshot=async()=>({first_created_at:'2026-01-01T00:00:00Z'});",loader:'js'}));
     }}]});
   const api=createRequire(import.meta.url)(output),calls=[];
+  equal(api.propertyBreakdownCalendarRange({year:'',month:''}),{from:'',to:''});
+  for(const [calendar,range,label] of [
+    [{year:'2024',month:'2'},{from:'2024-02-01',to:'2024-02-29'},'February 2024'],
+    [{year:'2027',month:'2'},{from:'2027-02-01',to:'2027-02-28'},'February 2027'],
+    [{year:'2026',month:'12'},{from:'2026-12-01',to:'2026-12-31'},'December 2026'],
+    [{year:'2026',month:''},{from:'2026-01-01',to:'2026-12-31'},'All of 2026'],
+  ]){
+    equal(api.propertyBreakdownCalendarRange(calendar),range);
+    equal(api.propertyBreakdownCalendar(range),calendar);
+    equal(api.propertyBreakdownRangeLabel(range),label);
+  }
+  for(const calendar of [{year:'',month:'2'},{year:'2027',month:'13'},{year:'2027',month:'0'},{year:'27',month:''}]){
+    assert.throws(()=>api.propertyBreakdownCalendarRange(calendar),/valid month and year/);checks++;
+  }
   globalThis.propertyBreakdownDatabase={rpc:async(name,args)=>{calls.push({name,args});return {data:{kpi:{total:30},counts:[],breakdown:{...data,property_breakdown:data.property_breakdown.map(row=>({...row,value:String(row.value)}))},details:{},overview:{}},error:null};}};
   const result=await api.loadAdminAnalytics({period:'all',year:2026});equal(result.propertyBreakdown,data.property_breakdown);equal(calls.map(c=>c.name),['admin_dashboard_bundle']);equal(result.byOpportunity,data.opportunity);
   calls.length=0;
@@ -106,6 +120,9 @@ try{
   equal(calls.find(c=>c.name==='dashboard_property_breakdown').args,{p_from:'2027-01-02',p_to:'2027-01-02',p_status:null});
   equal(ranged.propertyBreakdownRange,{from:'2027-01-02',to:'2027-01-02'});
   equal(api.propertyBreakdownRangeLabel(ranged.propertyBreakdownRange),'02/January/2027 to 02/January/2027');
+  calls.length=0;
+  await api.loadAdminAnalytics({period:'all',year:2026},{...api.propertyBreakdownCalendarRange({year:'2024',month:'2'}),status:'Active'});
+  equal(calls.find(c=>c.name==='dashboard_property_breakdown').args,{p_from:'2024-02-01',p_to:'2024-02-29',p_status:'Active'});
   calls.length=0;
   const statusOnly=await api.loadAdminAnalytics({period:'all',year:2026},{status:'Hold'});
   equal(statusOnly.propertyBreakdownStatus,'Hold');
@@ -122,5 +139,5 @@ try{
   globalThis.propertyBreakdownDatabase={rpc:async()=>({data:{kpi:{},counts:[],breakdown:{property_breakdown:[]},details:{},overview:{}},error:null})};
   equal((await api.loadAdminAnalytics({period:'all',year:2026})).propertyBreakdown,[]);
   globalThis.propertyBreakdownDatabase={rpc:async()=>({data:null,error:{message:'Inventory unavailable'}})};await assert.rejects(()=>api.loadAdminAnalytics({period:'all',year:2026}),/Inventory unavailable/);checks++;
-  console.log(`Dashboard property breakdown passed ${checks} checks: all 8 cells, dates and statuses combined, inclusive Colombo boundaries, open ranges, permissions, empty inventory and filtered analytics.`);
+  console.log(`Dashboard property breakdown passed ${checks} checks: month/year calendar bounds including leap years, all 8 cells, dates and statuses combined, inclusive Colombo boundaries, open ranges, permissions, empty inventory and filtered analytics.`);
 }finally{await db.close();if(cleanup)await cleanup();}

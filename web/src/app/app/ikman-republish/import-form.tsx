@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   enqueueIkmanBatch,
   previewIkmanPaste,
@@ -31,7 +30,6 @@ function dispositionTone(d: IkmanDisposition) {
 }
 
 export function IkmanImportForm() {
-  const router = useRouter();
   const [raw, setRaw] = useState("");
   const [preview, setPreview] = useState<IkmanPreviewRow[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -96,7 +94,6 @@ export function IkmanImportForm() {
       setPreview(null);
       setSelected(new Set());
       setRaw("");
-      router.refresh();
     });
   }
 

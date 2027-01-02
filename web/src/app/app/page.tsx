@@ -1,4 +1,5 @@
 import { requireProfile } from "@/lib/auth";
+import { Suspense } from "react";
 import { loadAdminAnalytics } from "@/lib/analytics";
 import { colomboYear, parseDashboardRange } from "@/lib/dashboard-period";
 import {
@@ -10,9 +11,19 @@ import {
 } from "@/lib/finance";
 import { loadSocialManagerDashboard } from "@/lib/social-dashboard";
 import { loadUserDashboard } from "@/lib/user-dashboard";
-import { AdminDashboard } from "@/app/app/dashboard/admin-dashboard";
+import { AdminDashboard, CompanySalesSection } from "@/app/app/dashboard/admin-dashboard";
+import { AgentSalesCards } from "@/app/app/dashboard/agent-sales";
 import { SocialManagerDashboard } from "@/app/app/dashboard/social-manager-dashboard";
 import { UserDashboard } from "@/app/app/dashboard/user-dashboard";
+import type { AgentSales, PerformancePeriod, SalesFigures } from "@/lib/finance-shared";
+
+async function DeferredCompanySales({ result, period }: { result: Promise<{ figures: SalesFigures | null; error: string | null }>; period: PerformancePeriod }) {
+  return <CompanySalesSection sales={{ ...await result, period, years: performanceYears(period.year) }} />;
+}
+async function DeferredAgentSales({ result }: { result: Promise<{ rows: AgentSales[] | null; error: string | null }> }) {
+  const data = await result;
+  return data.rows ? <AgentSalesCards rows={data.rows} /> : <p role="alert" className="text-sm text-[var(--muted)]">{data.error}</p>;
+}
 
 export default async function AppHomePage({
   searchParams,
@@ -57,30 +68,29 @@ export default async function AppHomePage({
       month: first(sp.sales_month),
       year: first(sp.sales_year),
     }, "year-to-date");
-    const [result, companySales, agentSales] = await Promise.all([
-      loadAdminAnalytics(range, { from: first(sp.breakdown_from), to: first(sp.breakdown_to), status: first(sp.breakdown_status) }).then(
+    const analytics = loadAdminAnalytics(range, { from: first(sp.breakdown_from), to: first(sp.breakdown_to), status: first(sp.breakdown_status) }).then(
         (data) => ({ data, error: null }),
         (e: unknown) => ({
           data: null,
           error: e instanceof Error ? e.message : "Could not load analytics.",
         }),
-      ),
-      loadCompanyPerformance(salesPeriod).then(
+      );
+    const companySales = loadCompanyPerformance(salesPeriod).then(
         (figures) => ({ figures, error: null }),
         () => ({ figures: null, error: "Could not load company sales right now." }),
-      ),
-      loadAgentSales(range).then(
+      );
+    const agentSales = view === "stats" ? loadAgentSales(range).then(
         (rows) => ({ rows, error: null }),
         () => ({ rows: null, error: "Could not load agent sales right now." }),
-      ),
-    ]);
+      ) : Promise.resolve({ rows: [] as AgentSales[], error: null });
+    const result = await analytics;
     if (result.data) {
       return (
         <AdminDashboard
           data={result.data}
           view={view}
-          agentSales={agentSales}
-          sales={{ ...companySales, period: salesPeriod, years: performanceYears(salesPeriod.year) }}
+          agentSalesContent={<Suspense fallback={<p className="animate-pulse text-sm text-[var(--muted)]">Loading agent sales…</p>}><DeferredAgentSales result={agentSales} /></Suspense>}
+          salesContent={<Suspense fallback={<p className="animate-pulse rounded-2xl bg-[var(--card)] p-5 text-sm text-[var(--muted)]">Loading overall performance…</p>}><DeferredCompanySales result={companySales} period={salesPeriod} /></Suspense>}
         />
       );
     }

@@ -223,6 +223,7 @@ export function PropertyPhotosPanel({ refNo, canEdit }: Props) {
                     src={`/api/photos/${encodeURIComponent(p.id)}?w=800`}
                     alt={p.name}
                     loading="lazy"
+                    decoding="async"
                     className="aspect-[4/3] w-full object-cover"
                   />
                 ) : (

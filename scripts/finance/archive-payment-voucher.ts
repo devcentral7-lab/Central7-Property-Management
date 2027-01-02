@@ -7,7 +7,7 @@ import {env,verifyProjects,safeError,newRunDirectory,writePrivateJson,fingerprin
 async function main() {
   loadEnvFile();loadEnvFile('.env.local');
   const voucherNo=process.argv.find(arg=>arg.startsWith('--voucher='))?.slice(10).toUpperCase();
-  if(!voucherNo||!/^PV-\d{4}-\d{6,}$/.test(voucherNo))throw new Error('Supply the exact --voucher=PV-YYYY-NNNNNN');
+  if(!voucherNo||!/^PV-\d{4}-\d{3,}$/.test(voucherNo))throw new Error('Supply the exact --voucher=PV-YYYY-NNN');
   const apply=process.argv.includes('--apply');
   verifyProjects(env('LEGACY_SUPABASE_URL'),env('SUPABASE_URL'),env('DATABASE_URL'));
   const db=new pg.Client({connectionString:env('DATABASE_URL'),ssl:{rejectUnauthorized:false},connectionTimeoutMillis:15000});

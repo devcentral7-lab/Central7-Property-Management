@@ -36,6 +36,7 @@ try{
  await rows("insert into profiles values($1,'Real Admin','Admin',true),($2,'Normal User','User',true),($3,'Social','Social Media Manager',true),($4,'Disabled','Admin',false)",[admin,user,social,disabled]);
  await db.exec(await fs.readFile(new URL('../../supabase/migrations/0097_payment_vouchers.sql',import.meta.url),'utf8'));
  await db.exec(await fs.readFile(new URL('../../supabase/migrations/0116_edit_payment_vouchers.sql',import.meta.url),'utf8'));
+ await db.exec(await fs.readFile(new URL('../../supabase/migrations/0118_three_digit_voucher_numbers.sql',import.meta.url),'utf8'));
  const signature='data:image/png;base64,'+(await fs.readFile(new URL('../../web/public/signature.png',import.meta.url))).toString('base64');
  await actor(null,'service_role');asset=(await rows('select finance_register_voucher_signature($1) id',[signature]))[0].id;
  equal((await rows('select finance_register_voucher_signature($1) id',[signature]))[0].id,asset);
@@ -43,7 +44,7 @@ try{
  for(const id of [admin,user,social,disabled]){await actor(id);await rejects(()=>rows('select finance_register_voucher_signature($1)',[signature]),/permission denied/);}
  await actor(admin);const key=randomUUID();
  const id=await create({...input,prepared_by:user,prepared_by_name:'Forged Name',prepared_on:'2000-01-01',signature_data:'forged'},key);
- let voucher=await get(id);equal(voucher.prepared_by,admin);equal(voucher.prepared_by_name,'Real Admin');equal(voucher.prepared_on,new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo'}).format(new Date(voucher.prepared_at)));equal(voucher.signature_data,signature);equal(voucher.amount,12345.67);equal(voucher.supporting_documents,['Invoice / bill','Receipt']);equal(voucher.request_payload,undefined);equal(voucher.request_key,undefined);equal(/^PV-\d{4}-000001$/.test(voucher.voucher_no),true);
+ let voucher=await get(id);equal(voucher.prepared_by,admin);equal(voucher.prepared_by_name,'Real Admin');equal(voucher.prepared_on,new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo'}).format(new Date(voucher.prepared_at)));equal(voucher.signature_data,signature);equal(voucher.amount,12345.67);equal(voucher.supporting_documents,['Invoice / bill','Receipt']);equal(voucher.request_payload,undefined);equal(voucher.request_key,undefined);equal(/^PV-\d{4}-001$/.test(voucher.voucher_no),true);
  equal(await create(input,key),id);await rejects(()=>create({...input,amount:'7'},key),/already created/);
  equal((await list()).total,1);equal((await list()).rows[0].signature_data,undefined);
  equal((await list('TEST-001')).total,1);equal((await list('%')).total,0);equal((await list("' OR 1=1 --")).total,0);
@@ -77,5 +78,8 @@ try{
  await rows("update finance.payment_vouchers set archived_at=clock_timestamp(),archive_reason='Requested removal' where id=$1",[id]);
  await actor(admin);equal(await get(id),null);equal((await list()).total,29);equal((await list(original.voucher_no)).total,0);await rejects(()=>update(edited,1),/not found/);
  await actor(null,'postgres');equal((await rows('select last_value::text,is_called from finance.payment_voucher_number_seq'))[0],sequence);equal((await rows('select count(*)::int n from finance.payment_vouchers'))[0].n,30);
- console.log(`Payment voucher database passed ${checks} checks: admin permissions, editable fields, preserved preparation/number/signature, stale saves, validation, audit history and reversible removal without renumbering.`);
+ await rows("select setval('finance.payment_voucher_number_seq',998,true)");await actor(admin);
+ equal(/-999$/.test((await get(await create())).voucher_no),true);
+ equal(/-1000$/.test((await get(await create())).voucher_no),true);
+ console.log(`Payment voucher database passed ${checks} checks: three-digit numbering without truncating 1000+, admin permissions, edits, preserved preparation/signature, stale saves, validation, audit history and reversible removal.`);
 }finally{await db.close();if(cleanup)await cleanup();}

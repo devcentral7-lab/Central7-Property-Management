@@ -4,9 +4,10 @@ import {
   downloadPhoto,
   DrivePhotosError,
   isDriveConfigured,
-  resolvePhotoRef,
+  resolvePhotoAccess,
 } from "@/lib/drive/photos";
 import { resizeToJpeg } from "@/lib/drive/resize";
+import { cachedThumbnail } from "@/lib/drive/thumbnail-cache";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -32,8 +33,8 @@ export async function GET(
     if (profile?.role === "Social Media Manager") return new NextResponse("Forbidden", { status: 403 });
     // Guests only get images on Active listings; staff can download any attachment.
     const imagesOnly = !profile;
-    const refNo = await resolvePhotoRef(fileId, imagesOnly);
-    if (!refNo) {
+    const access = await resolvePhotoAccess(fileId, imagesOnly);
+    if (!access) {
       return new NextResponse("Not found", { status: 404 });
     }
 
@@ -42,27 +43,26 @@ export async function GET(
       const { data } = await supabase
         .from("property_public_cards")
         .select("ref_no, status")
-        .eq("ref_no", refNo)
+        .eq("ref_no", access.refNo)
         .maybeSingle();
       if (!data || data.status !== "Active") {
         return new NextResponse("Forbidden", { status: 403 });
       }
     }
 
-    const { buffer, mimeType, name } = await downloadPhoto(fileId, imagesOnly);
+    const mimeType = access.metadata.mimeType!;
+    const name = access.metadata.name || "photo";
     const width = Number(new URL(request.url).searchParams.get("w"));
-    let body = buffer;
-    let contentType = mimeType;
-    if (imagesOnly || mimeType.startsWith("image/")) {
-      if (THUMB_WIDTHS.has(width) && mimeType !== "image/gif") {
-        try {
-          body = await resizeToJpeg(buffer, width);
-          contentType = "image/jpeg";
-        } catch {
-          /* serve the original if it can't be decoded */
-        }
+    const thumbnail = mimeType.startsWith("image/") && THUMB_WIDTHS.has(width) && mimeType !== "image/gif";
+    const version = access.metadata.md5Checksum || access.metadata.modifiedTime;
+    const { body, contentType } = await cachedThumbnail(thumbnail && version ? `${fileId}:${version}:${width}` : null, async () => {
+      const { buffer } = await downloadPhoto(fileId, imagesOnly, access.metadata);
+      if (thumbnail) {
+        try { return { body: await resizeToJpeg(buffer, width), contentType: "image/jpeg" }; }
+        catch { /* Preserve support for image formats that sharp cannot decode. */ }
       }
-    }
+      return { body: buffer, contentType: mimeType };
+    });
     const headers: Record<string, string> = {
       "Content-Type": contentType,
       "Cache-Control": "private, max-age=3600",

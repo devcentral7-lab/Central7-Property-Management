@@ -1,4 +1,6 @@
 import { cache } from "react";
+import { cookies, headers } from "next/headers";
+import { readRequestActor, REQUEST_ACTOR_HEADER } from "@/lib/supabase/request-actor";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/types";
 
@@ -17,6 +19,9 @@ export type SessionActor =
   | { kind: "none" };
 
 export const getSessionActor = cache(async (): Promise<SessionActor> => {
+  const [requestHeaders, cookieStore] = await Promise.all([headers(), cookies()]);
+  const verified = await readRequestActor(requestHeaders.get(REQUEST_ACTOR_HEADER), cookieStore.getAll());
+  if (verified) return verified;
   const supabase = await createClient();
   const {
     data: { user },

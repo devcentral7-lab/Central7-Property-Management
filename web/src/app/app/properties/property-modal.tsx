@@ -17,17 +17,15 @@ import { ActivityButton } from "@/app/app/properties/activity-button";
 import { ExportPdfButton } from "@/app/app/properties/export-pdf-button";
 import { SharePdfButton } from "@/app/app/properties/share-pdf-button";
 import { UpdateStatusButton } from "@/app/app/properties/update-status-button";
-import {
-  NotesCards,
-  PropertyDetailsView,
-} from "@/app/app/properties/property-details-view";
+const NotesCards = dynamic(() => import("@/app/app/properties/property-details-view").then(module => module.NotesCards));
+const PropertyDetailsView = dynamic(() => import("@/app/app/properties/property-details-view").then(module => module.PropertyDetailsView), { loading: () => <p className="py-4 text-sm text-[var(--muted)]">Loading property details…</p> });
 const PropertyForm = dynamic(() => import("@/app/app/properties/new/property-form").then((module) => module.PropertyForm), { loading: () => <p className="py-6 text-sm text-[var(--muted)]">Loading editor…</p> });
 import {
   getPropertyModalData,
   type PropertyModalData,
 } from "@/app/app/properties/modal-actions";
-import { PropertyPhotosPanel } from "@/app/app/properties/property-photos-panel";
-import { PropertyDocumentsPanel } from "@/app/app/properties/property-documents-panel";
+const PropertyPhotosPanel = dynamic(() => import("@/app/app/properties/property-photos-panel").then(module => module.PropertyPhotosPanel));
+const PropertyDocumentsPanel = dynamic(() => import("@/app/app/properties/property-documents-panel").then(module => module.PropertyDocumentsPanel));
 import { PropertyAssignmentEditor } from "./property-assignment-editor";
 
 type Mode = "view" | "edit";
